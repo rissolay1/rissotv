@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.RT_VERSION || '0.9.11';
+  var VERSION = '0.9.12';
   var KEY = { BACK: 461, ESC: 27, BS: 8, DEL: 46, ENTER: 13, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19, STOP: 413, RW: 412, FF: 417,
     CHUP: 427, CHDN: 428 };
@@ -1802,14 +1802,19 @@
   /* version.json: "latest" es la version nueva real. ("version" queda fija para que el arranque viejo no instale solo) */
   function latestOf(info) { return info ? String(info.latest || info.version || '') : ''; }
   /* al abrir la app: si hay version nueva, preguntar Instalar ahora / Mas tarde */
+  var updLast = 0, updShown = false;
   function startupUpdateCheck() {
+    updLast = new Date().getTime();
+    if (updShown && popOpen) { return; }
     xhrGet(UPD_BASE + 'version.json?t=' + new Date().getTime(), 8000, function (t) {
       var info = null; try { info = JSON.parse(t); } catch (e) {}
       var lv = latestOf(info);
       if (!lv || verCmp(lv, VERSION) <= 0) { return; }
       info.version = lv;
       (function ask(n) {
+        if (updShown && popOpen) { return; }
         if (screen === 'player' || popOpen || introOn) { if (n < 120) { setTimeout(function () { ask(n + 1); }, 5000); } return; }
+        updShown = true;
         showUpdatePrompt(info);
       }(0));
     }, function () {});
@@ -1823,7 +1828,7 @@
         '<div class="updb"><div class="btn fz ub1">Instalar ahora</div><div class="btn fz ub2">Más tarde</div></div>';
       var b1 = box.querySelector('.ub1'), b2 = box.querySelector('.ub2');
       b1._act = function () { closePop(); downloadUpdate(info); };
-      b2._act = function () { closePop(); };
+      b2._act = function () { closePop(); updShown = false; };
       return b1;
     });
   }
@@ -3545,6 +3550,11 @@
     setInterval(tickClock, 20000);
     if (!accts.length) { openLogin(); } else { openProfiles(); }
     setTimeout(startupUpdateCheck, 2500);
+    /* la TV deja la app abierta en segundo plano: al volver a ella (o cada 3 horas) se busca de nuevo */
+    function againLater() { if (new Date().getTime() - updLast > 10 * 60000) { startupUpdateCheck(); } }
+    document.addEventListener('webOSRelaunch', againLater, false);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { againLater(); } }, false);
+    setInterval(function () { if (new Date().getTime() - updLast > 3 * 3600000) { startupUpdateCheck(); } }, 600000);
     var nv = LS.get('rt_upd_new', null);
     if (nv) { LS.set('rt_upd_new', null); setTimeout(function () { toast('RissoTv se actualizo a la version ' + nv, 5000); }, 800); }
   }
