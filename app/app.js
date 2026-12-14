@@ -1557,7 +1557,7 @@
           for (j = 0; j < src.length; j++) {
             e = src[j]; var ei = e.info || {};
             var num = parseInt(e.episode_num, 10) || (j + 1);
-            list.push({ t: 'episode', id: e.id, ext: e.container_extension || 'mp4', epnum: num, season: keys[i],
+            list.push({ t: 'episode', id: e.id, ext: e.container_extension || 'mp4', epnum: num, season: keys[i], title: e.title || '', dur: ei.duration || '',
               name: it.name + '  T' + keys[i] + ' E' + num + (e.title ? '  -  ' + e.title : ''),
               icon: fixIcon(ei.movie_image) || it.icon, plot: ei.plot, ser: it });
           }
@@ -2133,70 +2133,50 @@
 
   /* El video es UN solo elemento (#pv) fuera de #app: sirve de vista previa pequena y de pantalla completa
      (asi al expandir no se abre una segunda conexion con el proveedor). */
+  /* =====================================================================
+     REPRODUCTOR (estilo Netflix)
+     - Un solo <video> (#pv) para la vista previa y la pantalla completa.
+     - Adelantar: tocar = 10 s; mantener = cada vez mas rapido. El video sigue
+       reproduciendose mientras eliges; al soltar salta una sola vez.
+     - Si tras el salto la TV no arranca, se "despierta" con una pausa corta
+       (el truco que funciona en esta TV) y, si hace falta, una mas larga.
+     ===================================================================== */
   var V = null, pvT = null, pvCtx = null;
 
   function vEl() {
     if (V) { return V; }
     V = $('pv');
-    V.addEventListener('playing', function () { msg(''); spin(false); if (P && !P.preview && $('pIco').className === 'pause') { pIcon(''); } if (V.src !== WT.src) { tracksWatch(); } }, false);
-    V.addEventListener('loadstart', function () { if (V.src && V.src !== WT.src) { tracksWatch(); } }, false);
-    ['loadstart', 'loadedmetadata', 'canplay', 'playing', 'seeking', 'seeked', 'stalled', 'ended', 'pause'].forEach(function (n) {
+    ['loadstart', 'loadedmetadata', 'canplay', 'playing', 'seeking', 'seeked', 'stalled', 'ended', 'pause', 'waiting'].forEach(function (n) {
       V.addEventListener(n, function () { if (P && !P.preview) { rtLog(n); } }, false);
     });
-    V.addEventListener('error', function () { rtLog('error ' + (V.error ? V.error.code : '?') + ' ' + (V.src.indexOf('.m3u8') > 0 ? 'hls' : 'direct')); }, false);
+    V.addEventListener('loadstart', function () { if (V.src && V.src !== WT.src) { tracksWatch(); } }, false);
+    V.addEventListener('loadedmetadata', onMeta, false);
+    V.addEventListener('playing', function () {
+      spin(false); posterHide();
+      if (!P) { return; }
+      P.errN = 0; clearTimeout(P.stallT);
+      if (V.src !== WT.src) { tracksWatch(); }
+      if (!P.preview) { centerIcon(V.paused ? 'pause' : ''); }
+    }, false);
+    V.addEventListener('pause', function () { if (P && !P.preview && !P.seekBusy) { centerIcon('pause'); uiShow(true); } }, false);
     V.addEventListener('waiting', function () {
       if (!P || P.preview) { return; }
-      msg('Cargando...');
+      spin(true);
       clearTimeout(P.stallT);
       var at = V.currentTime || 0, me = P;
       P.stallT = setTimeout(function () {
-        if (P !== me || P.preview || P.seekGoal != null || isLive(P.it)) { return; }
-        if (Math.abs((V.currentTime || 0) - at) < 1 && !V.paused && at > 5) { rtLog('stall'); doSeek(V, at); }
-      }, 20000);
+        if (P !== me || P.preview || P.seekBusy || isLive(P.it)) { return; }
+        if (Math.abs((V.currentTime || 0) - at) < 1 && !V.paused) { rtLog('stall'); goTo(at, 'stall'); }
+      }, 12000);
     }, false);
-    V.addEventListener('playing', function () { spin(false); posterHide(); if (P) { clearTimeout(P.stallT); P.errN = 0; } }, false);
-    V.addEventListener('canplay', function () { if (V.readyState >= 3) { spin(false); } }, false);
-    V.addEventListener('error', onVideoError, false);
     V.addEventListener('timeupdate', onTime, false);
-    V.addEventListener('loadedmetadata', function () {
-      if (!P) { return; }
-      subsApplyPref();
-      if (P.it && !isLive(P.it) && V.src.indexOf('.m3u8') > 0 && !(isFinite(V.duration) && V.duration > 60)) {
-        /* el proveedor entrega HLS sin duracion: no sirve para adelantar, se usa el archivo directo */
-        rtLog('hls-sin-duracion');
-        var c1 = capGet(); if (c1 && LS.get('rt_vodmode', 'auto') === 'auto') { c1.hls = false; c1.hlsNoDur = true; LS.set(capKey(), c1); }
-        P.forceDirect = true; P.reopen = P.resume || P.startAt || 0; startVideo(); return;
-      }
-      if (!P.preview && P.resume > 5) { P.pend = P.resume; P.goal = P.resume; P.pendN = 0; }
-      if (P.preview && P.startAt) { P.pend = P.startAt; P.goal = P.startAt; P.pendN = 0; P.startAt = 0; }
-      P.resume = 0; applyPend(); onTime();
-    }, false);
-    V.addEventListener('canplay', function () { applyPend(); }, false);
-    V.addEventListener('playing', function () { applyPend(); }, false);
-    var lastTU = -1;
-    V.addEventListener('timeupdate', function () {
-      var c = V.currentTime || 0;
-      if (lastTU >= 0 && c > lastTU + 0.2 && !V.seeking && !(P && P.pend)) { spin(false); posterHide(); }
-      lastTU = c;
-      if (P && P.pend) { applyPend(); } else if (P && P.guard) { guardCheck(); }
-    }, false);
-    V.addEventListener('ended', function () {
-      if (!P || P.preview) { return; }
-      var d = durOf(), recent = new Date().getTime() - (P.seekAt || 0) < 30000;
-      var real = d > 120 && (P.lastGood || 0) >= d - 90 && !recent && !P.pend && P.seekGoal == null;
-      if (real && P.it.t === 'episode') { setPos(P.it, 0); nextInList(1); return; }
-      if (real) { return; }
-      if (P.seekGoal != null) { return; }
-      if (P.pend) { return; }
-      if (!real && P.lastGood > 0) {
-        /* el servidor corto la descarga (pasa al adelantar): se retoma donde ibas */
-        doSeek(V, P.lastGood);
-      }
-    }, false);
+    V.addEventListener('error', onVideoError, false);
+    V.addEventListener('ended', onEnded, false);
     V.addEventListener('click', function () { if (P && P.preview) { goFull(); } }, false);
     return V;
   }
 
+  /* ---------- vista previa ---------- */
   function applyRect() {
     var v = vEl();
     if (!P) { return; }
@@ -2210,28 +2190,28 @@
       v.style.left = '0px'; v.style.top = '0px'; v.style.width = '100%'; v.style.height = '100%';
     }
   }
-
-  function pvHide(h) {
-    if (P && P.preview) { P.hidden = h; applyRect(); }
-  }
-
+  function pvHide(h) { if (P && P.preview) { P.hidden = h; applyRect(); } }
   function stopPreview() {
     clearTimeout(pvT);
     pvCtx = null;
     if (P && P.preview) { killVideo(); P = null; }
   }
-
+  function newP(it, list, idx, preview) {
+    return { it: it, list: list || [it], idx: idx || 0, fmt: liveFmt, triedTs: false, preview: preview, fromPrev: false,
+      rectEl: pvCtx ? pvCtx.rectEl : null, hidden: false, prevScreen: screen, prevScope: scope, prevCur: cur,
+      posT: 0, lastGood: 0, startPos: 0, seekId: 0, scrub: null, mode: 'none', errN: 0 };
+  }
   function startPreview(it, list, idx, rectEl, startAt) {
     clearTimeout(pvT);
     it = bestOf(it);
     if (P && !P.preview) { return; }
     if (P && P.preview && sameItem(P.it, it) && P.rectEl === rectEl) { P.hidden = false; applyRect(); return; }
     if (P) { killVideo(); }
-    P = { it: it, list: list || [it], idx: idx || 0, fmt: liveFmt, triedTs: false, ctlT: null, preview: true, fromPrev: false,
-      startAt: startAt || 0, rectEl: rectEl, hidden: (curRoot === $('sMain') && $('side').className.indexOf('open') >= 0), prevScreen: screen, prevScope: scope, prevCur: cur, panel: false, seekN: 0, seekT: 0, posT: 0, resume: 0 };
+    P = newP(it, list, idx, true);
+    P.rectEl = rectEl; P.startPos = startAt || 0;
+    P.hidden = (curRoot === $('sMain') && $('side').className.indexOf('open') >= 0);
     startVideo();
   }
-
   function schedPreview(fn, ms) { clearTimeout(pvT); pvT = setTimeout(fn, ms || 700); }
 
   /* calidad maxima automatica: si en tu catalogo existe el mismo titulo/canal en 4K, FHD o HD, se usa ese */
@@ -2254,75 +2234,32 @@
   }
   function sameItem(a, b) { return a === b || (a && b && a.t === b.t && String(a.id) === String(b.id)); }
 
+  /* ---------- abrir a pantalla completa ---------- */
   function play(it, list, idx) {
     it = bestOf(it);
     list = list || [it]; idx = idx || 0;
     if (P && P.preview && sameItem(P.it, it)) { P.list = list; P.idx = idx; goFull(); return; }
     if (P) { clearTimeout(pvT); killVideo(); }
-    P = { it: it, list: list, idx: idx, fmt: liveFmt, triedTs: false, ctlT: null, preview: false, fromPrev: false, rectEl: pvCtx ? pvCtx.rectEl : null,
-      prevScreen: screen, prevScope: scope, prevCur: cur, panel: false, seekN: 0, seekT: 0, posT: 0, resume: 0 };
+    P = newP(it, list, idx, false);
+    P.startPos = isLive(it) ? 0 : getPos(it);
+    enterPlayerScreen();
+    startVideo();
+  }
+  function enterPlayerScreen() {
     screen = 'player';
     $('app').style.display = 'none';
     $('sPlayer').style.display = 'block';
-    startVideo();
+    buildUi();
+    uiShow(true);
   }
-
-  /* lleva el video al minuto guardado aunque la TV ignore el primer intento */
-  function applyPend() {
-    if (!P || !P.pend || !V) { return; }
-    var c = V.currentTime || 0, now = new Date().getTime();
-    if (P.pendWait) { return; }
-    if (Math.abs(c - P.pend) < 15) {
-      if (V.seeking || V.paused || V.readyState < 3) { P.pendOk = 0; return; }
-      if (P.pendOk && c > P.pendOk + 0.4) {
-        P.guard = { t: P.pend, until: now + 25000 };
-        P.pend = 0; P.goal = 0; P.pendOk = 0; tipSet(''); spin(false); rtLog('resume-ok');
-        return;
-      }
-      if (!P.pendOk) { P.pendOk = c; }
-      return;
-    }
-    P.pendOk = 0;
-    if (V.readyState < 1) { return; }
-    if (P.pendN >= 3) { P.pend = 0; tipSet(''); spin(false); safePlay(V); rtLog('resume-giveup'); return; }
-    P.pendN++;
-    var t = P.pend, me = P;
-    if (!P.preview) { tipSet(fmtTime(t)); spin(true); }
-    rtLog('resume-try ' + Math.round(t));
-    P.pendWait = true;
-    try { V.pause(); } catch (e0) {}
-    try { V.currentTime = t; } catch (e) {}
-    setTimeout(function () { if (P !== me) { return; } P.pendWait = false; safePlay(V); }, 5000);
-  }
-  function guardCheck() {
-    var g = P && P.guard;
-    if (!g || !V) { return; }
-    if (new Date().getTime() > g.until) { P.guard = null; return; }
-    if (!V.seeking && (V.currentTime || 0) < g.t - 30) {
-      /* la TV volvio al inicio: se lleva otra vez al minuto guardado */
-      P.guard = null; P.pend = g.t; P.pendN = 0; P.pendT = 0; P.goal = g.t; applyPend();
-    }
-  }
-
   function goFull() {
     if (!P || !P.preview) { return; }
     clearTimeout(pvT);
     P.preview = false; P.fromPrev = true; P.hidden = false;
     P.prevScreen = screen; P.prevScope = scope; P.prevCur = cur;
-    screen = 'player';
-    $('app').style.display = 'none';
-    $('sPlayer').style.display = 'block';
-    applyRect(); setupUi(); histFor(P.it);
-    msg(''); showBar();
-  }
-
-  function setupUi() {
-    var it = P.it;
-    $('pThumb').style.backgroundImage = (it.icon && showPosters) ? 'url("' + it.icon + '")' : 'none';
-    $('pTitle').textContent = it.name || '';
-    $('pKeys').textContent = isLive(it) ?
-      'OK Menu   ARRIBA/ABAJO Canal   ROJO Idioma   AZUL Formato' :
-      'OK Pausa   IZQ/DER Mover   ABAJO Menu   ROJO Idioma';
+    enterPlayerScreen();
+    applyRect(); histFor(P.it);
+    if (V && !V.paused) { spin(false); }
   }
 
   function startVideo() {
@@ -2335,16 +2272,27 @@
     }
     var it = P.it, v = vEl();
     if (!P.preview) { histFor(it); }
-    P.resume = (P.preview || isLive(it)) ? 0 : (P.reopen || getPos(it)); P.reopen = 0;
     v.style.display = 'block';
     applyRect();
-    setupUi();
-    if (!P.preview) { spin(true); showBar(); }
+    if (!P.preview) { buildUi(); spin(true); if (!P.fromPrev) { posterShow(it); } }
     try { v.pause(); if (v.getAttribute('src')) { v.removeAttribute('src'); v.load(); } } catch (e0) {}
-    P.startAt0 = new Date().getTime();
-    var st0 = P.preview ? (P.startAt || 0) : (P.resume || 0), u0 = urlFor(it, P.fmt);
-    if (!P.preview && !P.fromPrev) { posterShow(it); }
-    try { v.preload = 'auto'; v.src = u0; v.load(); safePlay(v); } catch (e) { msg('No se pudo iniciar la reproduccion'); }
+    try { v.preload = 'auto'; v.src = urlFor(it, P.fmt); v.load(); safePlay(v); } catch (e) { msg('No se pudo iniciar la reproduccion'); }
+  }
+
+  function onMeta() {
+    if (!P) { return; }
+    subsApplyPref();
+    var d = V.duration;
+    if (d && isFinite(d) && d > 60) { P.it._dur = d; }
+    if (P.it && !isLive(P.it) && V.src.indexOf('.m3u8') > 0 && !(isFinite(d) && d > 60)) {
+      /* HLS sin duracion no sirve para adelantar: se usa el archivo directo */
+      rtLog('hls-sin-duracion');
+      var c1 = capGet(); if (c1 && LS.get('rt_vodmode', 'auto') === 'auto') { c1.hls = false; c1.hlsNoDur = true; LS.set(capKey(), c1); }
+      P.forceDirect = true; startVideo(); return;
+    }
+    var sp = P.startPos; P.startPos = 0;
+    if (sp > 5 && !isLive(P.it)) { goTo(sp, 'resume'); }
+    onTime();
   }
 
   function safePlay(v) { try { var pr = v.play(); if (pr && pr.catch) { pr.catch(function () {}); } } catch (e) {} }
@@ -2352,7 +2300,7 @@
   function killVideo() {
     var v = V;
     if (!v) { return; }
-    try { if (P && !P.preview && !isLive(P.it) && v.currentTime) { setPos(P.it, v.currentTime); } } catch (e) {}
+    try { if (P && !P.preview && !isLive(P.it) && v.currentTime > 5 && !P.seekBusy) { setPos(P.it, v.currentTime); } } catch (e) {}
     tracksReset();
     try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e2) {}
     v.style.display = 'none';
@@ -2360,68 +2308,40 @@
 
   function onVideoError() {
     if (!P || !V || !V.getAttribute('src')) { return; }
-    if (P.it.t === 'live' && P.fmt === 'm3u8' && !P.triedTs) {
-      P.triedTs = true; P.fmt = 'ts'; if (!P.preview) { msg('Probando formato TS...'); } startVideo(); return;
-    }
+    rtLog('error ' + (V.error ? V.error.code : '?'));
+    if (P.it.t === 'live' && P.fmt === 'm3u8' && !P.triedTs) { P.triedTs = true; P.fmt = 'ts'; startVideo(); return; }
     if (!isLive(P.it) && P.it.t !== 'url' && !P.forceDirect && V.src.indexOf('.m3u8') > 0) {
       var c0 = capGet(); if (c0 && LS.get('rt_vodmode', 'auto') === 'auto') { c0.hls = false; c0.hlsFail = true; LS.set(capKey(), c0); }
-      P.forceDirect = true; P.reopen = P.pend || P.goal || P.lastGood || 0; startVideo(); return;
+      P.forceDirect = true; P.startPos = P.lastGood || 0; startVideo(); return;
     }
     if (P.preview) { return; }
-    if (!isLive(P.it) && (P.errN || 0) < 3) {
+    if ((P.errN || 0) < 3) {
       P.errN = (P.errN || 0) + 1;
-      var at = P.pend || P.goal || P.lastGood || 0;
+      var at = P.goalT || P.lastGood || 0, me = P;
       spin(true);
-      setTimeout(function () { if (P && !P.preview) { P.reopen = at; startVideo(); } }, 2500 * P.errN);
+      setTimeout(function () { if (P === me && !P.preview) { P.startPos = at; startVideo(); } }, 2000 * P.errN);
       return;
     }
     spin(false);
-    msg('No se pudo reproducir. ATRAS: salir.');
-    showBar();
+    msg('No se pudo reproducir este video. ATRÁS para salir.');
+    uiShow(true);
   }
 
-  function msg(t) {
-    if (t === 'Cargando...') { spin(true); t = ''; }
-    var m = $('pMsg'); m.textContent = t; m.style.display = t ? 'block' : 'none';
-  }
-  /* tecla VERDE en el reproductor: datos tecnicos para diagnosticar */
-  var dbgT = null;
-  function dbg(on) {
-    var e = $('pDbg'); if (!e) { return; }
-    clearInterval(dbgT); dbgT = null;
-    if (!on) { e.style.display = 'none'; return; }
-    e.style.display = 'block';
-    function rng(r) { var o = []; try { for (var i = 0; i < r.length && i < 3; i++) { o.push(Math.round(r.start(i)) + '-' + Math.round(r.end(i))); } } catch (x) {} return o.join(' ') || '-'; }
-    function up() {
-      if (!V || !P) { return; }
-      var u = String(V.src || ''), ext = (/\.([a-z0-9]{2,4})(\?|#|$)/i.exec(u) || [])[1] || '?';
-      e.textContent = 'formato: ' + ext + '   duracion: ' + Math.round(V.duration) + '   actual: ' + Math.round(V.currentTime) +
-        '   estado: ' + V.readyState + '/' + V.networkState + (V.seeking ? '   buscando' : '') + (V.paused ? '   pausa' : '') +
-        '\ncargado: ' + rng(V.buffered) + '   saltable: ' + rng(V.seekable) +
-        '\nmediaId: ' + (WT.mid ? 'si' : 'no') + '   audios(html): ' + (V.audioTracks ? V.audioTracks.length : 'no') + '   audios(tv): ' + WT.audio.length +
-        '   subs(tv): ' + WT.subs.length + (WT.why ? '   ' + WT.why : '') + '\nultimo bueno: ' + Math.round(P.lastGood || 0) + '   pendiente: ' + Math.round(P.pend || 0) + '   meta: ' + Math.round(P.seekGoal || 0);
+  function onEnded() {
+    if (!P || P.preview || isLive(P.it)) { return; }
+    var d = durOf(), recent = new Date().getTime() - (P.seekAt || 0) < 20000;
+    var real = d > 120 && (P.lastGood || 0) >= d - 90 && !recent && !P.seekBusy;
+    rtLog('ended real=' + real);
+    if (real) {
+      setPos(P.it, 0);
+      if (P.it.t === 'episode' && P.idx + 1 < P.list.length) { nextInList(1); } else { uiShow(true); }
+      return;
     }
-    up(); dbgT = setInterval(up, 500);
-  }
-  /* mientras carga se ve la caratula de fondo en vez de una pantalla negra */
-  function posterShow(it) {
-    var e = $('pPoster'); if (!e) { return; }
-    var u = it && (it.backdrop || it.icon || (it.ser && (it.ser.backdrop || it.ser.icon)));
-    if (u && showPosters) { e.style.backgroundImage = 'url("' + imgSz(u, 'w1280').replace(/"/g, '%22') + '")'; e.style.display = 'block'; }
-    else { e.style.display = 'none'; }
-  }
-  function posterHide() { var e = $('pPoster'); if (e) { e.style.display = 'none'; } }
-  function spin(on) { var e = $('pSpin'); if (e) { e.style.display = on ? 'block' : 'none'; } }
-  /* icono grande de pausa / reproducir */
-  var pIcoT = null;
-  function pIcon(kind) {
-    var e = $('pIco'); if (!e) { return; }
-    clearTimeout(pIcoT);
-    if (!kind) { e.style.display = 'none'; return; }
-    e.className = kind; e.style.display = 'block';
-    if (kind === 'play') { pIcoT = setTimeout(function () { e.style.display = 'none'; }, 900); }
+    /* final falso (el servidor corto): volver a donde ibas */
+    if (!P.seekBusy && P.lastGood > 5) { goTo(P.lastGood, 'falso-final'); }
   }
 
+  /* ---------- tiempo, duracion y progreso ---------- */
   function parseDur(d) {
     if (!d) { return 0; }
     var p = String(d).split(':'), n = 0;
@@ -2429,72 +2349,279 @@
     return n;
   }
   function durOf() {
-    var d = V ? V.duration : 0;
-    if (d && isFinite(d) && d > 60) {
-      if (P && P.it) { P.it._dur = d; }
-      return d;
-    }
-    if (P && P.it && P.it._dur) { return P.it._dur; }
-    var it = P && P.it, x = it ? (parseDur(it.dur) || (it.ser && parseDur(it.ser.dur))) : 0;
+    var d = V ? V.duration : 0, it = P && P.it;
+    if (d && isFinite(d) && d > 60) { if (it) { it._dur = d; } return d; }
+    if (it && it._dur) { return it._dur; }
+    var x = it ? (parseDur(it.dur) || (it.ser && parseDur(it.ser.dur))) : 0;
     return x > 60 ? x : 0;
   }
-  /* globo con el tiempo, encima de la bolita de la barra */
-  function tipSet(t) {
-    var e = $('pTip'); if (!e) { return; }
-    e.textContent = t || ''; e.style.display = t ? 'block' : 'none';
+  function shownTime() {
+    if (P.scrub) { return P.scrub.t; }
+    if (P.seekBusy && P.goalT != null) { return P.goalT; }
+    return V ? (V.currentTime || 0) : 0;
   }
-
+  var lastTU = -1;
   function onTime() {
-    var v = (P && !P.preview) ? V : null; if (!v) { return; }
-    if (P.seekTarget == null && P.seekGoal == null && !P.pend && v.currentTime > 1 && !v.seeking && (!P.lastGood || Math.abs(v.currentTime - P.lastGood) < 8)) { P.lastGood = v.currentTime; }
-    if (P.seekGoal == null && P.pend) { P.lastGood = P.pend; }
-    var live = isLive(P.it);
-    $('pTrack').style.display = live ? 'none' : 'block';
-    $('pTime1').style.display = live ? 'none' : 'block';
-    $('pTime2').style.display = live ? 'none' : 'block';
-    if (live) { return; }
-    var d = durOf(), c = (P.seekTarget != null) ? P.seekTarget : (P.seekGoal != null ? P.seekGoal : (P.pend ? P.pend : (v.currentTime || 0)));
-    $('pTime1').textContent = fmtTime(c);
-    $('pTime2').textContent = d ? fmtTime(d) : '--:--';
-    var fw = d > 0 ? Math.max(0, Math.min(1380, Math.round(1380 * c / d))) : 0;
-    $('pFill').style.width = fw + 'px'; $('pKnob').style.left = (fw - 13) + 'px';
-    var tp = $('pTip'); if (tp) { tp.style.left = (340 + fw - 130) + 'px'; }
+    if (!P || !V) { return; }
+    var c = V.currentTime || 0;
+    if (lastTU >= 0 && c > lastTU + 0.15 && !V.seeking && !P.seekBusy) { spin(false); posterHide(); }
+    lastTU = c;
+    if (P.preview || isLive(P.it)) { return; }
+    if (!P.seekBusy && !P.scrub && c > 1 && !V.seeking && (!P.lastGood || Math.abs(c - P.lastGood) < 10)) { P.lastGood = c; }
     var now = new Date().getTime();
-    if (P.seekTarget == null && now - P.posT > 15000) { P.posT = now; setPos(P.it, c); }
+    if (!P.seekBusy && !P.scrub && c > 5 && now - P.posT > 10000) { P.posT = now; setPos(P.it, c); }
+    paintBar();
+    nextCard();
+  }
+  function paintBar() {
+    if (!P || isLive(P.it) || P.mode === 'none' && !P.scrub) { return; }
+    var d = durOf(), t = shownTime(), W = 1560;
+    var fw = d > 0 ? Math.max(0, Math.min(W, Math.round(W * t / d))) : 0;
+    $('nFill').style.width = fw + 'px';
+    $('nKnob').style.left = (fw - 14) + 'px';
+    var bw = 0;
+    try { var b = V.buffered; for (var i = 0; i < b.length; i++) { if (b.start(i) <= (V.currentTime || 0) + 1) { bw = Math.max(bw, b.end(i)); } } } catch (e) {}
+    $('nBuf').style.width = (d > 0 ? Math.min(W, Math.round(W * bw / d)) : 0) + 'px';
+    $('nRemain').textContent = d ? '-' + fmtTime(Math.max(0, d - t)) : fmtTime(t);
+    var tip = $('nTip');
+    if (P.scrub || P.seekBusy) {
+      var diff = Math.round(t - (V.currentTime || 0));
+      tip.textContent = fmtTime(t) + (P.scrub && Math.abs(diff) >= 1 ? '   ' + (diff > 0 ? '+' : '-') + fmtTime(Math.abs(diff)) : '');
+      tip.style.left = Math.max(0, Math.min(W - 300, fw - 150)) + 'px';
+      tip.style.display = 'block';
+    } else { tip.style.display = 'none'; }
+  }
+  function nextCard() {
+    var nc = $('nNext'); if (!nc) { return; }
+    var d = durOf(), c = V.currentTime || 0;
+    var show = P.it.t === 'episode' && P.idx + 1 < P.list.length && d > 120 && c > d - 40 && !P.seekBusy && !P.scrub;
+    if (show && nc.style.display !== 'block') {
+      nc.style.display = 'block';
+      var nx = P.list[P.idx + 1];
+      nc.innerHTML = '<div class="nnt">Siguiente episodio</div><div class="nnn">' + esc('E' + (nx.epnum || (P.idx + 2)) + (nx.title ? ' · ' + nx.title : '')) + '</div>';
+    } else if (!show && nc.style.display === 'block') { nc.style.display = 'none'; }
   }
 
-  function showBar(sticky) {
+  /* ---------- SALTAR A UN MINUTO (rapido, con plan B) ---------- */
+  function inBuf(v, t) {
+    try { for (var i = 0; i < v.buffered.length; i++) { if (t >= v.buffered.start(i) && t <= v.buffered.end(i) - 2) { return true; } } } catch (e) {}
+    return false;
+  }
+  function goTo(t, why) {
+    if (!P || !V) { return; }
+    var v = V, my = ++P.seekId, d = durOf();
+    if (d) { t = Math.min(t, d - 10); }
+    t = Math.max(0, t);
+    P.seekBusy = true; P.goalT = t; P.seekAt = new Date().getTime();
+    rtLog('goto ' + Math.round(t) + ' ' + (why || '') + (inBuf(v, t) ? ' buf' : ''));
+    if (!P.preview) { spin(true); paintBar(); }
+    try { v.currentTime = t; } catch (x) {}
+    safePlay(v);
+    var step = 0, last = -1, n = 0;
+    function done(ok) {
+      if (!P || P.seekId !== my) { return; }
+      P.seekBusy = false; P.goalT = null; spin(false);
+      if (ok) { P.lastGood = v.currentTime || t; setPos(P.it, P.lastGood); }
+      rtLog('goto-' + (ok ? 'ok' : 'fin') + ' paso' + step);
+      paintBar(); uiAutoHide();
+    }
+    function check() {
+      if (!P || P.seekId !== my) { return; }
+      var c = v.currentTime || 0, near = Math.abs(c - t) < 20, moving = last >= 0 && c > last + 0.1 && !v.paused;
+      if (near && moving) { done(true); return; }
+      last = c; n++;
+      /* plan B: si en ~2 s no arranca, pausa corta y reanudar (lo que despierta a esta TV) */
+      if (step === 0 && n >= 4) {
+        step = 1; n = 0; last = -1;
+        try { v.pause(); } catch (e1) {}
+        setTimeout(function () {
+          if (!P || P.seekId !== my) { return; }
+          if (Math.abs((v.currentTime || 0) - t) > 20) { try { v.currentTime = t; } catch (e2) {} }
+          safePlay(v); setTimeout(check, 500);
+        }, 1200);
+        return;
+      }
+      /* plan C: pausa mas larga */
+      if (step === 1 && n >= 6) {
+        step = 2; n = 0; last = -1;
+        try { v.pause(); } catch (e3) {}
+        try { v.currentTime = t; } catch (e4) {}
+        setTimeout(function () { if (!P || P.seekId !== my) { return; } safePlay(v); setTimeout(check, 600); }, 4000);
+        return;
+      }
+      if (step === 2 && n >= 10) { done(false); safePlay(v); return; }
+      setTimeout(check, 500);
+    }
+    setTimeout(check, 500);
+  }
+
+  /* elegir el minuto con las flechas (el video sigue mientras eliges) */
+  function scrub(dir) {
+    if (!P || !V || isLive(P.it)) { return; }
+    var now = new Date().getTime(), s = P.scrub, d = durOf();
+    if (!s) { s = P.scrub = { t: shownTime(), last: 0, hold: now, dir: dir }; }
+    var gap = now - (s.last || 0), step;
+    if (gap > 400 || s.dir !== dir) { s.hold = now; s.dir = dir; step = 10; }
+    else {
+      var held = (now - s.hold) / 1000, sp = held < 1 ? 25 : (held < 2.5 ? 70 : (held < 5 ? 200 : 480));
+      step = Math.max(2, sp * Math.min(gap, 250) / 1000);
+    }
+    s.last = now;
+    s.t = Math.max(0, Math.min(d ? d - 10 : s.t + 900, s.t + dir * step));
+    uiShow(false);
+    paintBar();
+    clearTimeout(P.scrubT);
+    P.scrubT = setTimeout(scrubCommit, 650);
+  }
+  function scrubCommit() {
+    if (!P || !P.scrub) { return; }
+    var t = P.scrub.t; P.scrub = null; clearTimeout(P.scrubT);
+    if (Math.abs(t - (V.currentTime || 0)) < 1.5) { paintBar(); return; }
+    goTo(t, 'usuario');
+  }
+  function scrubCancel() { if (P && P.scrub) { P.scrub = null; clearTimeout(P.scrubT); paintBar(); } }
+
+  /* ---------- interfaz ---------- */
+  function msg(t) {
+    if (t === 'Cargando...') { spin(true); t = ''; }
+    var m = $('pMsg'); m.textContent = t; m.style.display = t ? 'block' : 'none';
+  }
+  function spin(on) { var e = $('pSpin'); if (e) { e.style.display = on ? 'block' : 'none'; } }
+  function centerIcon(kind) {
+    var e = $('pIco'); if (!e) { return; }
+    clearTimeout(e._t);
+    if (!kind) { e.style.display = 'none'; return; }
+    e.className = kind; e.style.display = 'block';
+    if (kind === 'play') { e._t = setTimeout(function () { e.style.display = 'none'; }, 800); }
+  }
+  function pIcon(k) { centerIcon(k); }
+  function tipSet() {}
+  function posterShow(it) {
+    var e = $('pPoster'); if (!e) { return; }
+    var u = it && (it.backdrop || it.icon || (it.ser && (it.ser.backdrop || it.ser.icon)));
+    if (u && showPosters) { e.style.backgroundImage = 'url("' + imgSz(u, 'w1280').replace(/"/g, '%22') + '")'; e.style.display = 'block'; }
+    else { e.style.display = 'none'; }
+  }
+  function posterHide() { var e = $('pPoster'); if (e) { e.style.display = 'none'; } }
+
+  function titleOf(it) {
+    if (it.t === 'episode' && it.ser) { return { a: it.ser.name, b: 'T' + it.season + ':E' + it.epnum + (it.title ? '  ' + it.title : '') }; }
+    return { a: it.name || '', b: '' };
+  }
+  function buildUi() {
+    if (!P) { return; }
+    var it = P.it, live = isLive(it), tt = titleOf(it);
+    $('nTitle').textContent = tt.a; $('nSub').textContent = tt.b;
+    $('nBarRow').style.display = live ? 'none' : 'block';
+    $('nNext').style.display = 'none';
+    var row = $('nBtns'); row.innerHTML = '';
+    var defs = [];
+    if (!live) {
+      defs.push(['b-pp', '', function () { togglePause(); }]);
+      defs.push(['b-rw', '10', function () { goTo(Math.max(0, (V.currentTime || 0) - 10), 'boton'); }]);
+      defs.push(['b-ff', '10', function () { goTo((V.currentTime || 0) + 10, 'boton'); }]);
+    }
+    defs.push(['b-lang', 'Audio y subtítulos', function () { openConfig(); }]);
+    if (it.t === 'episode' && P.list.length > 1) {
+      defs.push(['b-eps', 'Episodios', function () { openEpisodes(); }]);
+      if (P.idx + 1 < P.list.length) { defs.push(['b-next', 'Siguiente episodio', function () { nextInList(1); }]); }
+    }
+    if (!live) { defs.push(['b-q', 'Calidad', function () { openRes(); }]); }
+    if (live) { defs.push(['b-ch', 'Canales', function () { stopPlayer(); }]); }
+    for (var i = 0; i < defs.length; i++) {
+      (function (df) {
+        var lab = df[1] ? '<span>' + esc(df[1]) + '</span>' : '';
+        var b = mkdiv('nbt fz ' + df[0], df[0] === 'b-ff' ? lab + '<i></i>' : '<i></i>' + lab);
+        b._act = df[2]; b._k = df[0];
+        row.appendChild(b);
+      }(defs[i]));
+    }
+    paintPP();
+  }
+  function paintPP() {
+    var b = $('nBtns') && $('nBtns').querySelector('.b-pp');
+    if (b && V) { b.className = b.className.replace(/ paused/, '') + (V.paused ? ' paused' : ''); }
+  }
+  /* mode: 'none' (oculto), 'bar' (barra), 'btns' (botones) */
+  function uiShow(focusBar) {
     if (!P || P.preview) { return; }
-    $('pBar').style.display = 'block';
-    $('pBack').style.display = 'block';
-    onTime();
-    clearTimeout(P.ctlT);
-    var v = V;
-    if (sticky || P.panel || (v && v.paused && !isLive(P.it))) { return; }
-    P.ctlT = setTimeout(function () { if (P && !P.panel) { $('pBar').style.display = 'none'; $('pBack').style.display = 'none'; } }, 4500);
+    $('nUi').style.display = 'block';
+    if (P.mode === 'none') { P.mode = 'bar'; }
+    if (focusBar && P.mode !== 'btns') { P.mode = 'bar'; }
+    $('nBarRow').className = (P.mode === 'bar') ? 'on' : '';
+    paintPP(); paintBar();
+    uiAutoHide();
+  }
+  function uiFocusBtns() {
+    if (!P) { return; }
+    P.mode = 'btns'; $('nUi').style.display = 'block'; $('nBarRow').className = '';
+    scope = $('nBtns'); cur = null;
+    var first = $('nBtns').querySelector('.b-lang') || $('nBtns').firstChild;
+    setCur(first);
+    uiAutoHide();
+  }
+  function uiHide() {
+    if (!P) { return; }
+    if (P.mode === 'btns' && cur && cur.classList) { cur.classList.remove('on'); }
+    P.mode = 'none'; $('nUi').style.display = 'none';
+  }
+  function uiAutoHide() {
+    if (!P) { return; }
+    clearTimeout(P.uiT);
+    P.uiT = setTimeout(function () {
+      if (!P || P.preview || popOpen || P.scrub || P.seekBusy || (V && V.paused)) { return; }
+      uiHide();
+    }, 5000);
+  }
+
+  function togglePause() {
+    var v = (P && !P.preview) ? V : null;
+    if (!v || isLive(P.it)) { return; }
+    if (v.paused) { safePlay(v); centerIcon('play'); }
+    else { v.pause(); centerIcon('pause'); }
+    paintPP(); uiShow(false);
   }
 
   function nextInList(d) {
     var n = P.idx + d;
     if (n < 0 || n >= P.list.length) { return; }
-    closePanel();
-    P.idx = n; P.it = P.list[n]; P.triedTs = false; P.fmt = liveFmt;
+    if (popOpen) { closePop(); }
+    try { if (!isLive(P.it) && V.currentTime > 5) { setPos(P.it, V.currentTime); } } catch (e) {}
+    P.idx = n; P.it = P.list[n]; P.triedTs = false; P.fmt = liveFmt; P.forceDirect = false;
+    P.startPos = isLive(P.it) ? 0 : getPos(P.it); P.lastGood = 0; P.seekBusy = false; P.scrub = null; P.it._dur = P.it._dur || 0;
     startVideo();
+    uiShow(true);
+  }
+
+  function openEpisodes() {
+    var rows = [];
+    for (var i = 0; i < P.list.length; i++) {
+      (function (idx, ep) {
+        rows.push({ label: 'Episodio ' + (ep.epnum || (idx + 1)) + (ep.title ? '  ·  ' + ep.title : ''), sel: idx === P.idx,
+          value: idx === P.idx ? 'Viendo' : (getPos(ep) > 0 ? fmtTime(getPos(ep)) : ''),
+          act: function () { closePop(); if (idx !== P.idx) { nextInList(idx - P.idx); } } });
+      }(i, P.list[i]));
+    }
+    openPop('Temporada ' + (P.it.season || ''), rows, 'p');
   }
 
   function stopPlayer() {
     if (!P) { return; }
-    tipSet(''); spin(false); pIcon(''); dbg(false); posterHide(); clearTimeout(P.seekApplyT); P.seekTarget = null; P.seekGoal = null; P.pend = 0;
-    closePanel(); if (popOpen) { closePop(); }
-    clearTimeout(P.ctlT);
+    dbg(false); posterHide(); spin(false); centerIcon('');
+    clearTimeout(P.scrubT); clearTimeout(P.uiT); clearTimeout(P.stallT);
+    P.scrub = null;
+    if (popOpen) { closePop(); }
+    uiHide(); msg('');
     var ps = P.prevScreen, back = P.fromPrev && P.rectEl && $('app').contains(P.rectEl);
-    $('pBar').style.display = 'none'; $('pBack').style.display = 'none'; $('pMsg').style.display = 'none';
     $('sPlayer').style.display = 'none';
     $('app').style.display = 'block';
     screen = ps || 'main';
+    scope = P.prevScope || scope;
+    if (cur && cur.classList) { cur.classList.remove('on'); }
+    cur = P.prevCur || null;
     if (back) {
-      try { if (!isLive(P.it) && V.currentTime) { setPos(P.it, V.currentTime); } } catch (e) {}
-      P.preview = true; P.fromPrev = false; P.hidden = false;
+      try { if (!isLive(P.it) && V.currentTime > 5 && !P.seekBusy) { setPos(P.it, V.currentTime); } } catch (e) {}
+      P.preview = true; P.fromPrev = false; P.hidden = false; P.seekBusy = false;
       applyRect();
       if (pvCtx && pvCtx.sync) { pvCtx.sync(P); }
     } else {
@@ -2505,127 +2632,22 @@
     lazy();
   }
 
-  function seek(dir) {
-    var v = (P && !P.preview) ? V : null;
-    if (!v || isLive(P.it)) { return; }
-    var now = new Date().getTime(), gap = now - (P.seekT || 0), step;
-    P.seekT = now;
-    if (gap > 450 || P.seekDir !== dir) { P.holdStart = now; P.seekDir = dir; step = 10; }
-    else {
-      var held = (now - P.holdStart) / 1000, sp = held < 1.2 ? 20 : (held < 3 ? 60 : (held < 6 ? 180 : 420));
-      step = Math.max(2, sp * Math.min(gap, 250) / 1000);
+  /* tecla VERDE: datos tecnicos */
+  var dbgT = null;
+  function dbg(on) {
+    var e = $('pDbg'); if (!e) { return; }
+    clearInterval(dbgT); dbgT = null;
+    if (!on) { e.style.display = 'none'; return; }
+    e.style.display = 'block';
+    function rng(r) { var o = []; try { for (var i = 0; i < r.length && i < 3; i++) { o.push(Math.round(r.start(i)) + '-' + Math.round(r.end(i))); } } catch (x) {} return o.join(' ') || '-'; }
+    function up() {
+      if (!V || !P) { return; }
+      e.textContent = 'formato: ' + (V.src.indexOf('.m3u8') > 0 ? 'HLS' : 'directo') + '   duracion: ' + Math.round(durOf()) + '   actual: ' + Math.round(V.currentTime) +
+        '   estado: ' + V.readyState + '/' + V.networkState + (V.seeking ? '   buscando' : '') + (V.paused ? '   pausa' : '') +
+        '\ncargado: ' + rng(V.buffered) + '   saltable: ' + rng(V.seekable) + '   salto: ' + (P.seekBusy ? Math.round(P.goalT) : 'no') +
+        '\n' + RTLOG.slice(-4).join('\n');
     }
-    var d = durOf(), cur0 = (P.seekGoal != null) ? P.seekGoal : (v.currentTime || 0);
-    var max = d ? Math.max(0, d - 20) : cur0 + 900;
-    var base = (P.seekTarget != null) ? P.seekTarget : cur0;
-    P.seekTarget = Math.max(0, Math.min(max, base + dir * step));
-    var diff = Math.round(P.seekTarget - cur0);
-    tipSet((diff >= 0 ? '+' : '-') + fmtTime(Math.abs(diff)) + '  ·  ' + fmtTime(P.seekTarget));
-    msg('');
-    showBar(); onTime();
-    clearTimeout(P.seekApplyT);
-    P.seekApplyT = setTimeout(function () { var t = P && P.seekTarget; if (P) { P.seekTarget = null; } doSeek(v, t); }, 650);
-  }
-
-  /* ---- Adelantar / retroceder ----
-     Si el punto ya esta descargado se salta directo. Si no, se cierra la conexion actual, se espera a que el
-     proveedor la libere (muchos permiten 1 sola conexion) y se reabre el video directamente en ese minuto.
-     Asi la TV nunca queda "en el final" ni pasa sola al siguiente capitulo. */
-  function inBuf(v, t) {
-    try { for (var i = 0; i < v.buffered.length; i++) { if (t >= v.buffered.start(i) + 1 && t <= v.buffered.end(i) - 3) { return true; } } } catch (e) {}
-    return false;
-  }
-  function doSeek(v, t, tryN) {
-    if (!P || t == null) { return; }
-    tryN = tryN || 0;
-    rtLog('seek-req ' + Math.round(t) + ' try' + tryN);
-    var my = P.seekId = (P.seekId || 0) + 1;
-    P.seekAt = new Date().getTime(); P.seekGoal = t; P.pend = 0;
-    tipSet(fmtTime(t)); msg(''); spin(true);
-    /* en esta TV el salto funciona si el video esta en pausa y se le da tiempo antes de reanudar */
-    try { v.pause(); } catch (e) {}
-    try { v.currentTime = t; } catch (x) {}
-    setTimeout(function () {
-      if (!P || P.seekId !== my) { return; }
-      safePlay(v);
-      var checks = 0, last = -1;
-      function watch() {
-        if (!P || P.seekId !== my || P.preview) { return; }
-        var c = v.currentTime || 0, near = Math.abs(c - t) < 25, moving = last >= 0 && c > last + 0.2;
-        if (near && moving) { P.seekGoal = null; P.lastGood = c; tipSet(''); spin(false); onTime(); rtLog('seek-ok'); return; }
-        last = c; checks++;
-        if (checks >= 10) {
-          if (tryN < 1) { doSeek(v, t, tryN + 1); } else { P.seekGoal = null; tipSet(''); spin(false); safePlay(v); rtLog('seek-giveup'); }
-          return;
-        }
-        setTimeout(watch, 1000);
-      }
-      setTimeout(watch, 1000);
-    }, 5000);
-  }
-  function reopenAt(t) {
-    if (!P || P.preview) { return; }
-    rtLog('reopen ' + Math.round(t));
-    var my = P.seekId = (P.seekId || 0) + 1;
-    P.seekGoal = t; P.seekAt = new Date().getTime(); P.pend = 0;
-    tipSet(fmtTime(t)); spin(true); msg('');
-    setPos(P.it, t);
-    try { V.pause(); V.removeAttribute('src'); V.load(); } catch (e) {}
-    setTimeout(function () {
-      if (!P || P.seekId !== my || P.preview) { return; }
-      P.reopen = t; P.seekGoal = null; P.lastGood = t; P.goal = t;
-      startVideo();
-    }, 1500);
-  }
-
-  function togglePause() {
-    var v = (P && !P.preview) ? V : null;
-    if (!v || isLive(P.it)) { return; }
-    if (v.paused) { safePlay(v); pIcon('play'); showBar(); } else { v.pause(); pIcon('pause'); showBar(true); }
-  }
-
-  /* panel inferior: seleccion de capitulo, idioma, resolucion */
-  function openPanel() {
-    if (!P || P.preview) { return; }
-    var pn = $('pPanel'); pn.innerHTML = '';
-    var first = null, curEp = null, v = V;
-    if (P.it.t === 'episode' && P.list.length > 1) {
-      pn.appendChild(mkdiv('ph big', 'SELECCION <span class="pcur">' + esc('T' + P.it.season + ' · 1-' + P.list.length) + '</span>'));
-      var sh = mkdiv('peps sh', ''), rin = mkdiv('rin', '');
-      for (var i = 0; i < P.list.length; i++) {
-        (function (idx, ep) {
-          var b = mkdiv('peb fz', String(ep.epnum || (idx + 1)));
-          b._act = function () { closePanel(); P.idx = idx; P.it = P.list[idx]; P.triedTs = false; startVideo(); };
-          rin.appendChild(b);
-          if (idx === P.idx) { curEp = b; b.classList.add('cur'); }
-        }(i, P.list[i]));
-      }
-      sh.appendChild(rin); pn.appendChild(sh);
-    }
-    pn.appendChild(mkdiv('ph', 'IDIOMA'));
-    var bc = mkdiv('pbt fz', 'Configuracion'); bc._act = function () { openConfig(); };
-    pn.appendChild(bc);
-    pn.appendChild(mkdiv('ph', 'RESOLUCION'));
-    var br = mkdiv('pbt fz', 'Calidad (' + ((v && v.videoHeight) ? v.videoHeight + 'p' : 'auto') + ')');
-    br._act = function () { openRes(); };
-    pn.appendChild(br);
-    pn.style.display = 'block';
-    P.panel = true; P.panelScope = scope;
-    scope = pn;
-    if (cur && cur.classList) { cur.classList.remove('on'); }
-    cur = null;
-    showBar(true);
-    setCur(curEp || bc);
-  }
-
-  function closePanel() {
-    if (!P || !P.panel) { return; }
-    P.panel = false;
-    $('pPanel').style.display = 'none';
-    scope = P.panelScope || scope;
-    if (cur && cur.classList) { cur.classList.remove('on'); }
-    cur = P.prevCur || null;
-    showBar();
+    up(); dbgT = setInterval(up, 500);
   }
 
   function applySubStyle(size, color) {
@@ -2939,56 +2961,84 @@
       return;
     }
     if (!P) { return; }
-    if (P.panel) {
-      if (k === KEY.BACK || k === KEY.ESC || k === KEY.BS) { closePanel(); return; }
-      if (k === KEY.ENTER) { activate(cur); return; }
-      var dir = (k === KEY.UP) ? 'u' : (k === KEY.DOWN) ? 'd' : (k === KEY.LEFT) ? 'l' : (k === KEY.RIGHT) ? 'r' : '';
-      if (dir) { var before = cur; move(dir); if (cur === before && dir === 'u') { closePanel(); } }
-      return;
-    }
-    var v = V, live = isLive(P.it);
+    var live = isLive(P.it), isBack = (k === KEY.BACK || k === KEY.ESC || k === KEY.BS);
     if (k === KEY.RED) { openConfig(); return; }
     if (k === KEY.GREEN) { dbg(!dbgT); return; }
-    if (k === KEY.BACK || k === KEY.ESC || k === KEY.BS || k === KEY.STOP) { stopPlayer(); return; }
-    if (k === KEY.ENTER) { if (live) { openPanel(); } else { togglePause(); } }
-    else if (k === KEY.PLAY) { if (v) { safePlay(v); showBar(); } }
-    else if (k === KEY.PAUSE) { if (v) { v.pause(); showBar(true); } }
-    else if (k === KEY.LEFT || k === KEY.RW) { seek(-1); }
-    else if (k === KEY.RIGHT || k === KEY.FF) { seek(1); }
-    else if (k === KEY.UP) { if (live) { nextInList(-1); } else { showBar(); } }
-    else if (k === KEY.DOWN) { if (live) { nextInList(1); } else { openPanel(); } }
-    else if (k === KEY.CHUP) { nextInList(-1); }
-    else if (k === KEY.CHDN) { nextInList(1); }
-    else if (k === KEY.BLUE && P.it.t === 'live') {
+    if (k === KEY.YELLOW) { toggleFav(P.it); return; }
+    if (k === KEY.STOP) { stopPlayer(); return; }
+    if (k === KEY.PLAY) { if (V.paused) { togglePause(); } return; }
+    if (k === KEY.PAUSE) { if (!V.paused) { togglePause(); } return; }
+    if (k === KEY.RW) { scrub(-1); return; }
+    if (k === KEY.FF) { scrub(1); return; }
+    if (k === KEY.CHUP && live) { nextInList(-1); return; }
+    if (k === KEY.CHDN && live) { nextInList(1); return; }
+    if (k === KEY.BLUE && P.it.t === 'live') {
       liveFmt = (P.fmt === 'm3u8') ? 'ts' : 'm3u8'; LS.set('tl_fmt', liveFmt);
-      P.fmt = liveFmt; P.triedTs = true; startVideo();
-    } else if (k === KEY.YELLOW) { toggleFav(P.it); }
+      P.fmt = liveFmt; P.triedTs = true; startVideo(); return;
+    }
+
+    /* botones abajo */
+    if (P.mode === 'btns') {
+      uiAutoHide();
+      if (isBack) { uiHide(); return; }
+      if (k === KEY.ENTER) { activate(cur); return; }
+      if (k === KEY.LEFT) { move('l'); return; }
+      if (k === KEY.RIGHT) { move('r'); return; }
+      if (k === KEY.UP) { if (cur && cur.classList) { cur.classList.remove('on'); } cur = null; P.mode = 'bar'; uiShow(true); return; }
+      return;
+    }
+
+    if (live) {
+      if (isBack) { if (P.mode !== 'none') { uiHide(); } else { stopPlayer(); } return; }
+      if (k === KEY.UP) { nextInList(-1); return; }
+      if (k === KEY.DOWN || k === KEY.ENTER) { uiFocusBtns(); return; }
+      return;
+    }
+
+    /* pelicula / serie: barra o sin interfaz */
+    if (isBack) {
+      if (P.scrub) { scrubCancel(); return; }
+      if (P.mode !== 'none') { uiHide(); return; }
+      stopPlayer(); return;
+    }
+    if (k === KEY.LEFT) { scrub(-1); return; }
+    if (k === KEY.RIGHT) { scrub(1); return; }
+    if (k === KEY.ENTER) {
+      if (P.scrub) { scrubCommit(); return; }
+      var nc = $('nNext'); if (nc && nc.style.display === 'block' && P.mode === 'none') { nextInList(1); return; }
+      togglePause(); return;
+    }
+    if (k === KEY.DOWN) { uiFocusBtns(); return; }
+    if (k === KEY.UP) { uiShow(true); return; }
   }
 
   function bindPlayerPointer() {
     var pl = $('sPlayer');
-    pl.addEventListener('mousemove', function (e) { if (e.clientX !== lastMX || e.clientY !== lastMY) { lastMX = e.clientX; lastMY = e.clientY; lastMoveT = new Date().getTime(); } if (P && !P.preview && !popOpen) { showBar(); } }, false);
+    pl.addEventListener('mousemove', function (e) {
+      if (e.clientX !== lastMX || e.clientY !== lastMY) { lastMX = e.clientX; lastMY = e.clientY; lastMoveT = new Date().getTime(); if (P && !P.preview && !popOpen) { uiShow(false); } }
+    }, false);
     pl.addEventListener('mouseover', function (e) {
       if (new Date().getTime() - lastMoveT > 250 || new Date().getTime() - lastKeyT < 400) { return; }
       var el = findFz(e.target);
-      if (el && el !== cur && scope && scope.contains(el)) { setCur(el); }
+      if (el && el !== cur && scope && scope.contains(el)) { setCur(el, true); }
     }, false);
     pl.addEventListener('click', function (e) {
-      var t = e.target;
-      var el = findFz(t);
-      if (el && scope && scope.contains(el)) { if (el !== cur) { setCur(el); } activate(el); return; }
-      if (popOpen) { if (t.id === 'ppop') { closePop(); } return; }
-      if (!P) { return; }
-      if (t.id === 'pBack') { stopPlayer(); return; }
-      if (t.id === 'pTrack' || t.id === 'pFill') {
-        var v = V; if (!v || !v.duration) { return; }
-        var r = $('pTrack').getBoundingClientRect();
-        var f = (e.clientX - r.left) / (r.width || 1);
-        doSeek(v, Math.max(0, Math.min(v.duration - 15, Math.max(0, Math.min(1, f)) * v.duration)));
-        showBar(); return;
+      var t = e.target, el = findFz(t);
+      if (popOpen) {
+        if (el && scope && scope.contains(el)) { if (el !== cur) { setCur(el, true); } activate(el); return; }
+        if (t.id === 'ppop') { closePop(); }
+        return;
       }
-      if (P.panel) { closePanel(); return; }
-      if (isLive(P.it)) { showBar(); } else { togglePause(); }
+      if (!P) { return; }
+      if (el && $('nBtns').contains(el)) { activate(el); return; }
+      if (t.id === 'nBack' || (t.parentNode && t.parentNode.id === 'nBack')) { stopPlayer(); return; }
+      if (t.id === 'nTrack' || t.id === 'nFill' || t.id === 'nBuf' || t.id === 'nKnob') {
+        var d = durOf(); if (!d) { return; }
+        var r = $('nTrack').getBoundingClientRect(), f = (e.clientX - r.left) / (r.width || 1);
+        goTo(Math.max(0, Math.min(1, f)) * d, 'clic'); return;
+      }
+      if ($('nNext').style.display === 'block' && $('nNext').contains(t)) { nextInList(1); return; }
+      if (isLive(P.it)) { uiShow(false); } else { togglePause(); }
     }, false);
   }
 

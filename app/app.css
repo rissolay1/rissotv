@@ -420,3 +420,45 @@ svg.ic { width: 40px; height: 40px; fill: none; stroke: #fff; stroke-width: 2; s
 .dgt { position: absolute; left: 80px; top: 140px; width: 1170px; height: 780px; font-size: 24px; line-height: 34px; white-space: pre; overflow: hidden; color: #ddd; font-family: monospace; }
 .dgb { position: absolute; left: 80px; top: 950px; }
 .dgb .btn { margin: 0; }
+
+/* ===== reproductor estilo Netflix ===== */
+#nUi { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: none; }
+#nShadeT { position: absolute; left: 0; top: 0; width: 1920px; height: 260px; background: -webkit-linear-gradient(top, rgba(0,0,0,.75), rgba(0,0,0,0)); background: linear-gradient(180deg, rgba(0,0,0,.75), rgba(0,0,0,0)); }
+#nShadeB { position: absolute; left: 0; bottom: 0; width: 1920px; height: 420px; background: -webkit-linear-gradient(top, rgba(0,0,0,0), rgba(0,0,0,.88)); background: linear-gradient(180deg, rgba(0,0,0,0), rgba(0,0,0,.88)); }
+#nBack { position: absolute; left: 56px; top: 48px; width: 76px; height: 76px; border-radius: 38px; background: rgba(255,255,255,.12); }
+#nBack i { position: absolute; left: 30px; top: 24px; width: 22px; height: 22px; border-left: 6px solid #fff; border-bottom: 6px solid #fff; -webkit-transform: rotate(45deg); transform: rotate(45deg); }
+#nHead { position: absolute; left: 160px; top: 44px; width: 1500px; }
+#nTitle { font-size: 46px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 2px 8px #000; }
+#nSub { font-size: 30px; color: #cfcfcf; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#nBarRow { position: absolute; left: 120px; top: 880px; width: 1680px; height: 70px; }
+#nTrack { position: absolute; left: 0; top: 30px; width: 1560px; height: 8px; background: rgba(255,255,255,.28); border-radius: 4px; }
+#nBuf { position: absolute; left: 0; top: 0; height: 8px; width: 0; background: rgba(255,255,255,.45); border-radius: 4px; }
+#nFill { position: absolute; left: 0; top: 0; height: 8px; width: 0; background: #f0c040; border-radius: 4px; }
+#nKnob { position: absolute; left: -14px; top: -10px; width: 28px; height: 28px; border-radius: 14px; background: #f0c040; }
+#nBarRow.on #nTrack { height: 12px; top: 28px; }
+#nBarRow.on #nBuf, #nBarRow.on #nFill { height: 12px; }
+#nBarRow.on #nKnob { width: 40px; height: 40px; border-radius: 20px; top: -14px; margin-left: -6px; box-shadow: 0 0 0 5px rgba(240,192,64,.35); }
+#nRemain { position: absolute; left: 1590px; top: 14px; width: 120px; font-size: 30px; font-weight: bold; }
+#nTip { position: absolute; top: -52px; width: 300px; height: 50px; line-height: 50px; text-align: center; font-size: 30px; font-weight: bold; color: #111; background: #f0c040; border-radius: 25px; display: none; white-space: nowrap; }
+#nBtns { position: absolute; left: 120px; top: 975px; white-space: nowrap; }
+.nbt { display: inline-block; height: 66px; line-height: 66px; padding: 0 26px; margin-right: 18px; border-radius: 33px; font-size: 28px; color: #fff; vertical-align: top; position: relative; }
+.nbt span { vertical-align: top; }
+.nbt i { display: inline-block; vertical-align: top; position: relative; }
+.nbt.on { background: #f0c040; color: #111; }
+.nbt.b-pp, .nbt.b-rw, .nbt.b-ff { width: 66px; padding: 0; text-align: center; }
+.nbt.b-pp i { width: 22px; height: 26px; margin-top: 20px; border-left: 7px solid currentColor; border-right: 7px solid currentColor; box-sizing: border-box; }
+.nbt.b-pp.paused i { width: 0; height: 0; margin-top: 18px; margin-left: 6px; border-left: 24px solid currentColor; border-right: 0; border-top: 15px solid transparent; border-bottom: 15px solid transparent; }
+.nbt.b-rw span, .nbt.b-ff span { font-size: 24px; font-weight: bold; }
+.nbt.b-rw i:before { content: '\00AB'; font-size: 30px; margin-right: 2px; }
+.nbt.b-ff i:after { content: '\00BB'; font-size: 30px; margin-left: 2px; }
+.nbt.b-ff i { float: right; margin-right: 8px; }
+.nbt.b-next i { width: 0; height: 0; margin: 22px 12px 0 0; border-left: 18px solid currentColor; border-top: 11px solid transparent; border-bottom: 11px solid transparent; }
+#nNext { position: absolute; left: 1380px; top: 720px; width: 460px; padding: 22px 28px; background: rgba(20,20,20,.92); border: 3px solid #f0c040; border-radius: 10px; display: none; }
+#nNext .nnt { font-size: 30px; font-weight: bold; }
+#nNext .nnn { font-size: 26px; color: #ccc; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#pMsg { top: 520px; }
+.nbt i { display: none; }
+.nbt.b-pp i, .nbt.b-rw i, .nbt.b-ff i, .nbt.b-next i { display: inline-block; }
+.nbt.b-ff i { float: none; margin-right: 0; }
+.nbt.b-ff i:after { margin-left: 4px; }
+.nbt span { display: inline-block; }
