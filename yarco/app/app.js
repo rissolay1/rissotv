@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.1.4';
+  var VERSION = '1.1.5';
   var KEY = { BACK: 461, ESC: 27, BS: 8, DEL: 46, ENTER: 13, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19, STOP: 413, RW: 412, FF: 417,
     CHUP: 427, CHDN: 428 };
@@ -3094,7 +3094,7 @@
     }
     rtLog('salto-' + (ok ? 'ok' : 'fallo') + (o ? ' ' + o.mode + ' #' + o.attempt : ''));
     if (ok && P.fl && !P.flInfo && !P.preview) { flInfoGet(0); }
-    if (ok) { P.feN = 0; }
+    if (ok) { P.feN = 0; var meT = P; setTimeout(function () { if (P === meT && !P.seekBusy && !P.opening) { tracksApply(true); } }, 700); }
     /* se recuerda la via que funciono despues de probar la otra */
     if (ok && P.altTried && !P.fl && !P.preview) { LS.set(pxBadKey(), !isPx()); rtLog('via recordada: ' + (isPx() ? 'proxy' : 'directo')); }
     subsEnforceSoon();
@@ -3454,7 +3454,7 @@
     }
     var names = ti.audio.length ? ti.audio : ['Original'], max = Math.min(names.length, 2);
     for (i = 0; i < max; i++) {
-      (function (k) { chip(names[k], k === ti.cur && !ti.subsOn, function () { chooseAudio(k); chooseSubs(false); setTimeout(buildChips, 300); }); }(i));
+      (function (k) { chip(names[k], k === ti.cur && !ti.subsOn, function () { chooseSubs(false); chooseAudio(k); setTimeout(buildChips, 300); }); }(i));
     }
     if (ti.nSubs) {
       var orig = 0;
@@ -3464,7 +3464,7 @@
       for (i = 0; i < combos.length; i++) {
         (function (k) {
           chip(names[k] + (k === orig && names.length > 1 ? ' [Original]' : '') + ' con subtítulos', k === ti.cur && ti.subsOn,
-            function () { chooseAudio(k); chooseSubs(true); setTimeout(buildChips, 300); });
+            function () { chooseSubs(true); chooseAudio(k); setTimeout(buildChips, 300); });
         }(combos[i]));
       }
     }
@@ -3695,12 +3695,47 @@
     if (P && !P.preview && $('nChips')) { setTimeout(buildChips, 50); }
     /* subtitulos desactivados: se vuelven a apagar cada vez que la TV informa el video (al cargar o tras saltar) */
     if (!subsWanted()) { subsOffNow(); }
-    /* el idioma preferido se aplica UNA vez por video y nunca durante un salto */
-    if (WT.applied || (P && (P.seekBusy || P.opening))) { return; }
-    WT.applied = true;
-    var pref = LS.get('rt_lang', { a: '', s: '' }), pa = P ? audPref(P.it) : pref.a;
-    if (pa) { for (i = 0; i < WT.audio.length; i++) { if (WT.audio[i] === pa) { if (i !== WT.aSel) { selAudio(i, true); } break; } } }
-    if (pref.s) { for (i = 0; i < WT.subs.length; i++) { if (WT.subs[i] === pref.s) { selSub(i, true); break; } } }
+    /* el idioma elegido se aplica al cargar el video; si llega durante un salto, se aplica cuando el salto termina */
+    if (P && (P.seekBusy || P.opening)) { return; }
+    if (!WT.applied) { WT.applied = true; WT.lastApply = new Date().getTime(); tracksApply(false); return; }
+    /* la TV vuelve a informar el video tras un salto y puede haber apagado los subtitulos: se reponen
+       (como maximo una vez cada 3 s, para no entrar en bucle si la TV informa de nuevo al ponerlos) */
+    if (subsWanted() && new Date().getTime() - (WT.lastApply || 0) > 3000) {
+      WT.lastApply = new Date().getTime();
+      clearTimeout(WT.reT); WT.reT = setTimeout(function () { if (P && !P.seekBusy && !P.opening) { tracksApply(true); } }, 400);
+    }
+  }
+  /* indice del subtitulo preferido: el mismo idioma que se eligio, si no espanol, si no el primero */
+  function subsPrefIdx() {
+    var s = LS.get('rt_lang', { a: '', s: '' }).s, i;
+    if (!s || !WT.subs.length) { return -1; }
+    for (i = 0; i < WT.subs.length; i++) { if (WT.subs[i] === s) { return i; } }
+    for (i = 0; i < WT.subs.length; i++) { if (/espa/i.test(WT.subs[i])) { return i; } }
+    return 0;
+  }
+  /* vuelve a dejar el audio y los subtitulos como los eligio el usuario. La TV los puede reiniciar al reabrir
+     el video o al saltar, asi que se llama al cargar, al terminar cada salto y despues de cambiar el audio.
+     force: reenviar los subtitulos aunque ya figuren puestos (la TV pudo apagarlos por su cuenta). */
+  function tracksApply(force) {
+    if (!P || P.preview || P.fl) { return; }
+    /* MKV por el proxy: los subtitulos los decide el proxy (pista sk); aqui solo se repone el audio */
+    var i, tt = V && V.textTracks, mk = !!pxMkv();
+    if (WT.got) {
+      var pa = audPref(P.it);
+      if (pa) { for (i = 0; i < WT.audio.length; i++) { if (WT.audio[i] === pa) { if (i !== WT.aSel) { selAudio(i, true); } break; } } }
+      var si = mk ? -1 : subsPrefIdx();
+      if (si >= 0) { if (force || si !== WT.sSel) { selSub(si, true); } }
+      else if (!subsWanted()) { subsOffNow(); }
+    } else if (!mk && tt && tt.length && subsWanted()) {
+      var on = false, best = 0;
+      for (i = 0; i < tt.length; i++) { if (tt[i].mode === 'showing') { on = true; } }
+      if (!on) {
+        for (i = 0; i < tt.length; i++) { if (/espa|^es|^spa/i.test(tt[i].language || tt[i].label || '')) { best = i; break; } }
+        for (i = 0; i < tt.length; i++) { tt[i].mode = (i === best) ? 'showing' : 'disabled'; }
+        subsOnAllowed();
+      }
+    }
+    if (!P.preview && $('nChips')) { setTimeout(buildChips, 200); }
   }
   /* cambia el audio y hace un mini salto para que la TV lo aplique en el momento */
   function setAudioTrack(at, k) {
@@ -3716,6 +3751,8 @@
     if (!V || !V.currentTime || (P && (isLive(P.it) || P.seekBusy || P.opening || P.fl))) { return; }
     var t = V.currentTime;
     setTimeout(function () { try { V.currentTime = Math.max(0, t - 1); } catch (e) {} safePlay(V); }, 250);
+    var meN = P;
+    setTimeout(function () { if (P === meN && !P.seekBusy && !P.opening) { tracksApply(true); } }, 1500);
   }
   function selAudio(i, auto) {
     WT.aSel = i;
@@ -3999,14 +4036,13 @@
         if (k === KEY.ENTER) { uiZone('chips'); return; }
         return;
       }
-      if (k === KEY.LEFT) { scrub(-1); return; }
-      if (k === KEY.RIGHT) { scrub(1); return; }
+      /* con los controles ocultos, la primera flecha SOLO muestra la linea de tiempo (para ver cuanto falta);
+         adelantar, ir a los botones de arriba o a los idiomas se hace con la siguiente pulsacion */
+      if (k === KEY.LEFT || k === KEY.RIGHT || k === KEY.UP || k === KEY.DOWN) { uiZone('bar'); return; }
       if (k === KEY.ENTER) {
         var nc = $('nNext'); if (nc && nc.style.display === 'block') { nextInList(1); return; }
         togglePause(); return;
       }
-      if (k === KEY.UP) { uiZone('top'); return; }
-      if (k === KEY.DOWN) { uiZone('chips'); return; }
       return;
     }
     uiAutoHide();
