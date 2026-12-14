@@ -2151,8 +2151,8 @@
       var at = V.currentTime || 0, me = P;
       P.stallT = setTimeout(function () {
         if (P !== me || P.preview || P.seekGoal != null || isLive(P.it)) { return; }
-        if (Math.abs((V.currentTime || 0) - at) < 1 && !V.paused && at > 5) { reopenAt(at); }
-      }, 15000);
+        if (Math.abs((V.currentTime || 0) - at) < 1 && !V.paused && at > 5) { rtLog('stall'); doSeek(V, at); }
+      }, 20000);
     }, false);
     V.addEventListener('playing', function () { spin(false); posterHide(); if (P) { clearTimeout(P.stallT); P.errN = 0; } }, false);
     V.addEventListener('canplay', function () { if (V.readyState >= 3) { spin(false); } }, false);
@@ -2187,10 +2187,10 @@
       if (real && P.it.t === 'episode') { setPos(P.it, 0); nextInList(1); return; }
       if (real) { return; }
       if (P.seekGoal != null) { return; }
-      if (P.pend) { reopenAt(P.pend); return; }
+      if (P.pend) { return; }
       if (!real && P.lastGood > 0) {
         /* el servidor corto la descarga (pasa al adelantar): se retoma donde ibas */
-        reopenAt(P.lastGood);
+        doSeek(V, P.lastGood);
       }
     }, false);
     V.addEventListener('click', function () { if (P && P.preview) { goFull(); } }, false);
@@ -2271,12 +2271,12 @@
   function applyPend() {
     if (!P || !P.pend || !V) { return; }
     var c = V.currentTime || 0, now = new Date().getTime();
-    if (Math.abs(c - P.pend) < 12) {
+    if (P.pendWait) { return; }
+    if (Math.abs(c - P.pend) < 15) {
       if (V.seeking || V.paused || V.readyState < 3) { P.pendOk = 0; return; }
       if (P.pendOk && c > P.pendOk + 0.4) {
-        /* ya avanza desde el minuto guardado; se vigila 25 s por si la TV vuelve al inicio */
         P.guard = { t: P.pend, until: now + 25000 };
-        P.pend = 0; P.goal = 0; P.pendOk = 0; tipSet(''); spin(false);
+        P.pend = 0; P.goal = 0; P.pendOk = 0; tipSet(''); spin(false); rtLog('resume-ok');
         return;
       }
       if (!P.pendOk) { P.pendOk = c; }
@@ -2284,17 +2284,15 @@
     }
     P.pendOk = 0;
     if (V.readyState < 1) { return; }
-    if (P.pendN > 6) {
-      P.pend = 0; tipSet('');
-      if (!P.preview) { reopenAt(P.goal || c); }
-      return;
-    }
-    if (now - (P.pendT || 0) < 1500) { return; }
-    P.pendT = now; P.pendN++;
-    if (!P.preview) { tipSet(fmtTime(P.pend)); spin(true); }
-    try { V.currentTime = P.pend; } catch (e) {}
-    if (P.pendN >= 3 && WT.mid) { luna('luna://com.webos.media/seek', { mediaId: WT.mid, position: Math.floor(P.pend * 1000) }); }
-    safePlay(V);
+    if (P.pendN >= 3) { P.pend = 0; tipSet(''); spin(false); safePlay(V); rtLog('resume-giveup'); return; }
+    P.pendN++;
+    var t = P.pend, me = P;
+    if (!P.preview) { tipSet(fmtTime(t)); spin(true); }
+    rtLog('resume-try ' + Math.round(t));
+    P.pendWait = true;
+    try { V.pause(); } catch (e0) {}
+    try { V.currentTime = t; } catch (e) {}
+    setTimeout(function () { if (P !== me) { return; } P.pendWait = false; safePlay(V); }, 5000);
   }
   function guardCheck() {
     var g = P && P.guard;
@@ -2432,7 +2430,11 @@
   }
   function durOf() {
     var d = V ? V.duration : 0;
-    if (d && isFinite(d) && d > 60) { return d; }
+    if (d && isFinite(d) && d > 60) {
+      if (P && P.it) { P.it._dur = d; }
+      return d;
+    }
+    if (P && P.it && P.it._dur) { return P.it._dur; }
     var it = P && P.it, x = it ? (parseDur(it.dur) || (it.ser && parseDur(it.ser.dur))) : 0;
     return x > 60 ? x : 0;
   }
@@ -2533,25 +2535,33 @@
     try { for (var i = 0; i < v.buffered.length; i++) { if (t >= v.buffered.start(i) + 1 && t <= v.buffered.end(i) - 3) { return true; } } } catch (e) {}
     return false;
   }
-  function doSeek(v, t) {
+  function doSeek(v, t, tryN) {
     if (!P || t == null) { return; }
-    rtLog('seek-req ' + Math.round(t) + (inBuf(v, t) ? ' buf' : ' nobuf'));
+    tryN = tryN || 0;
+    rtLog('seek-req ' + Math.round(t) + ' try' + tryN);
     var my = P.seekId = (P.seekId || 0) + 1;
     P.seekAt = new Date().getTime(); P.seekGoal = t; P.pend = 0;
-    tipSet(fmtTime(t)); msg('');
-    if (!inBuf(v, t)) { reopenAt(t); return; }
+    tipSet(fmtTime(t)); msg(''); spin(true);
+    /* en esta TV el salto funciona si el video esta en pausa y se le da tiempo antes de reanudar */
+    try { v.pause(); } catch (e) {}
     try { v.currentTime = t; } catch (x) {}
-    safePlay(v);
-    var checks = 0, last = -1;
-    function watch() {
-      if (!P || P.seekId !== my || P.preview) { return; }
-      var c = v.currentTime || 0, near = Math.abs(c - t) < 20, moving = last >= 0 && c > last + 0.2;
-      if (near && moving) { P.seekGoal = null; P.lastGood = c; tipSet(''); spin(false); onTime(); return; }
-      last = c; checks++;
-      if (checks >= 5 || (!near && c > t + 30)) { reopenAt(t); return; }
-      setTimeout(watch, 800);
-    }
-    setTimeout(watch, 800);
+    setTimeout(function () {
+      if (!P || P.seekId !== my) { return; }
+      safePlay(v);
+      var checks = 0, last = -1;
+      function watch() {
+        if (!P || P.seekId !== my || P.preview) { return; }
+        var c = v.currentTime || 0, near = Math.abs(c - t) < 25, moving = last >= 0 && c > last + 0.2;
+        if (near && moving) { P.seekGoal = null; P.lastGood = c; tipSet(''); spin(false); onTime(); rtLog('seek-ok'); return; }
+        last = c; checks++;
+        if (checks >= 10) {
+          if (tryN < 1) { doSeek(v, t, tryN + 1); } else { P.seekGoal = null; tipSet(''); spin(false); safePlay(v); rtLog('seek-giveup'); }
+          return;
+        }
+        setTimeout(watch, 1000);
+      }
+      setTimeout(watch, 1000);
+    }, 5000);
   }
   function reopenAt(t) {
     if (!P || P.preview) { return; }
@@ -2833,7 +2843,7 @@
         else { for (q = 0; q < tt.length; q++) { tt[q].mode = (k && q === best) ? 'showing' : 'disabled'; } var pp = LS.get('rt_lang', { a: '', s: '' }); pp.s = k ? 'si' : ''; LS.set('rt_lang', pp); }
         if (WT.mid && !WT.subs.length) { luna('luna://com.webos.media/setSubtitleEnable', { enable: !!k, mediaId: WT.mid }); }
         toast(k ? 'Subtítulos activados' : 'Subtítulos desactivados. Si siguen saliendo, vienen grabados en la imagen del video', 5000);
-      }, nSubs ? '' : (!P ? 'inicia el video primero' : (wait ? 'leyendo el video...' : 'este video no trae subtítulos')));
+      }, nSubs ? '' : (!P ? 'inicia el video primero' : (wait ? 'leyendo el video...' : 'si ves subtítulos, vienen grabados en la imagen y no se pueden quitar')));
       var zN = [], cN = [];
       for (i = 0; i < SIZES.length; i++) { zN.push(SIZES[i][0]); }
       for (i = 0; i < COLS.length; i++) { cN.push(COLS[i][0]); }

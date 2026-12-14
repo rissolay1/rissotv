@@ -1,1 +1,1 @@
-{"version":"0.8.0","notas":"La app elige sola el metodo de reproduccion que permite adelantar y retomar; diagnostico en Ajustes"}
+{"version":"0.8.1","notas":"Adelantar y retomar con pausa de 5 segundos; la duracion ya no desaparece"}
