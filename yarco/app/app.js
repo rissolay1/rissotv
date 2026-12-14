@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.1.2';
+  var VERSION = '1.1.3';
   var KEY = { BACK: 461, ESC: 27, BS: 8, DEL: 46, ENTER: 13, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19, STOP: 413, RW: 412, FF: 417,
     CHUP: 427, CHDN: 428 };
@@ -2279,6 +2279,7 @@
     function end(ok) {
       if (fin) { return; } fin = true; PX.ok = ok; PX.why = ok ? 'activo' + (PX.ver ? ' v' + PX.ver : '') : 'no responde'; rtLog('proxy ' + PX.why);
       if (ok && (PX.ver || 0) >= 5) { ffCheck(0); }
+      if (ok && (PX.ver || 0) < 5 && (PX.restarts || 0) >= 2 && !PX.warned) { PX.warned = true; toast('La TV sigue usando el servicio viejo de YarcoTV (v' + (PX.ver || '?') + '). Para que adelantar funcione bien: desenchufa la TV 1 minuto y vuelve a abrir la app.', 12000); }
     }
     try {
       x.open('GET', 'http://127.0.0.1:' + PX.port + '/ping', true);
@@ -2290,8 +2291,29 @@
   }
   function pxOn() { return PX.ok && LS.get('rt_proxy', true) !== false; }
   function isPx() { return !!PX.port && (vSrc().indexOf('127.0.0.1:' + PX.port + '/v?') >= 0 || vSrc().indexOf('127.0.0.1:' + PX.port + '/fl?') >= 0); }
+  /* via aprendida por cuenta (y aparte para series): si con el proxy no carga al adelantar pero directo si, se recuerda */
+  function pxBadKey() { return 'rt_pxbad_' + (acct ? acct.host : '') + (P && serIt(P.it) ? '_s' : ''); }
+  function pxSkip() { return !!(P && !isLive(P.it) && (P.noPx || (!P.pxYes && LS.get(pxBadKey(), false)))); }
+  /* el video no cargo por una via: se prueba la otra (proxy <-> directo) una vez por titulo antes de rendirse */
+  function pxAltTry(t, why) {
+    if (!P || P.preview || P.fl || P.altTried || isLive(P.it) || !PX.port) { return false; }
+    var cp = capGet();
+    if (isPx()) {
+      if (cp && cp.range === false) { return false; }
+      P.altTried = true; P.noPx = true; P.pxYes = false;
+      rtLog('por proxy no cargo (' + (why || '') + '): se prueba directo');
+      openAt(t, 'directo', 0); return true;
+    }
+    if (pxOn() && pxSkip()) {
+      P.altTried = true; P.noPx = false; P.pxYes = true;
+      rtLog('directo no cargo (' + (why || '') + '): se prueba por proxy');
+      openAt(t, 'proxy', 0); return true;
+    }
+    return false;
+  }
   function pxWrap(u) {
     if (!pxOn() || !u || /\.m3u8(\?|$)/i.test(u) || u.indexOf('127.0.0.1:' + PX.port + '/v?') >= 0) { return u; }
+    if (pxSkip()) { return u; }
     var w = 'http://127.0.0.1:' + PX.port + '/v?u=' + encodeURIComponent(u);
     /* MKV en webOS 1/2: la TV muestra SIEMPRE los subtitulos internos; el proxy deja solo la pista elegida (-1 = ninguna) */
     if (/\.(mkv|webm)(\?|$)/i.test(u) && (PX.ver || 0) >= 4) {
@@ -2626,6 +2648,7 @@
     if (P.flItem !== it) {
       P.flItem = it; P.fl = !P.preview && flWanted(it); P.flF = 'mp4'; P.flA = 0; P.fOff = 0; P.fDur = 0; P.flInfo = null; P.flImgOk = false;
       P.rescN = 0; P.flTried = P.fl; P.nTried = !P.fl; P.flAudApplied = false;
+      P.altTried = false; P.noPx = false; P.pxYes = false; P.feN = 0;
     }
     if (!P.preview) { histFor(it); }
     v.style.display = 'block';
@@ -2714,15 +2737,26 @@
   function onEnded() {
     if (!P || P.preview || isLive(P.it)) { return; }
     var d = durOf(), recent = new Date().getTime() - (P.seekAt || 0) < 20000;
-    var real = d > 120 && (P.lastGood || 0) >= d - 90 && !recent && !P.seekBusy;
+    var real = d > 120 && (P.lastGood || 0) >= d - 90 && ((!recent && !P.seekBusy) || (P.lastGood || 0) >= d - 30);
     rtLog('ended real=' + real);
     if (real) {
       setPos(P.it, 0);
       if (P.it.t === 'episode' && P.idx + 1 < P.list.length) { nextInList(1); } else { uiShow(true); }
       return;
     }
-    /* final falso (el servidor corto): volver a donde ibas */
-    if (!P.seekBusy && P.lastGood > 5) { goTo(P.lastGood, 'falso-final'); }
+    /* final falso (el servidor corto o la TV salto al final al adelantar): con el video ya "terminado" la TV
+       no obedece a un cambio de minuto, asi que se cierra y se vuelve a abrir en el minuto que querias */
+    var at = (P.opening ? P.opening.t : (P.seekBusy ? P.goalT : null));
+    if (at == null) { at = P.lastGood || 0; }
+    if (!(at > 5)) { return; }
+    P.feN = (P.feN || 0) + 1;
+    if (P.feN > 2) {
+      P.feN = 0;
+      if (pxAltTry(at, 'final falso')) { return; }
+      if (flRescue(at, 'final falso')) { return; }
+      openFailed(at); return;
+    }
+    openAt(at, 'falso-final', 0);
   }
 
   /* ---------- ANTI-CONGELAMIENTO ----------
@@ -3004,6 +3038,9 @@
     }
     rtLog('salto-' + (ok ? 'ok' : 'fallo') + (o ? ' ' + o.mode + ' #' + o.attempt : ''));
     if (ok && P.fl && !P.flInfo && !P.preview) { flInfoGet(0); }
+    if (ok) { P.feN = 0; }
+    /* se recuerda la via que funciono despues de probar la otra */
+    if (ok && P.altTried && !P.fl && !P.preview) { LS.set(pxBadKey(), !isPx()); rtLog('via recordada: ' + (isPx() ? 'proxy' : 'directo')); }
     subsEnforceSoon();
     if (P.preview) { return; }
     paintBar(); uiAutoHide();
@@ -3082,6 +3119,8 @@
         rtLog('abrir-fallo ' + reason);
         /* TV antigua en modo normal: reintentar el mismo camino no sirve, se pasa al modo fluido */
         if (!P.fl && isLegacyTv() && flRescue(t, 'salto fallido')) { return; }
+        /* si ya fallo dos veces por la misma via, se prueba la otra (proxy <-> directo) */
+        if (attempt >= 1 && pxAltTry(t, reason)) { return; }
         if (attempt < (P.fl ? 1 : 2)) { openAt(t, 'reintento', attempt + 1); return; }
         openFailed(t);
       });
@@ -3100,6 +3139,7 @@
     return false;
   }
   function openFailed(t) {
+    if (pxAltTry(t, 'no cargo')) { return; }
     if (flRescue(t, 'no cargo')) { return; }
     P.seekBusy = false; P.goalT = null; P.opening = null; spin(false);
     try { V.pause(); V.muted = false; } catch (ep) {}
@@ -3115,7 +3155,8 @@
         if (P !== me || P.failT == null) { return; }
         var c = capGet(), lines = ['v' + VERSION + ' · proxy: ' + PX.why + ' · video por: ' + (isPx() ? 'proxy' : 'directo') + ' · conexiones cuenta: ' + (P.cons || '?') +
           ' · archivo: ' + ((P.it && P.it.ext) || '?') + (WT.info ? ' [TV: ' + WT.info + ']' : '') + ' · range: ' + (c ? c.range + '(' + c.rangeSt + ')' : '?') + ' · hls: ' + (c ? c.hls : '?') + ' · salto: ' + (LS.get(smKey(), '') || 'auto') + (LS.get(nmKey(), false) ? '/sin-mo' : '') + (serIt(P.it) ? ' · serie' : '')];
-        lines = lines.concat(RTLOG.slice(-4));
+        if (PX.port && (PX.ver || 0) < 5) { lines.push('!! La TV sigue usando el servicio viejo v' + (PX.ver || '?') + '. Desenchufa la TV 1 minuto y vuelve a abrir YarcoTV.'); }
+        lines = lines.concat(RTLOG.slice(-5));
         if (pl.length) { lines.push('-- proveedor:'); lines = lines.concat(pl.slice(-4)); }
         var e = $('pMsgD'); if (!e) { e = document.createElement('div'); e.id = 'pMsgD'; $('pOver').appendChild(e); }
         e.textContent = lines.join('\n'); e.style.display = 'block';
