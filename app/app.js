@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.RT_VERSION || '0.9.8';
+  var VERSION = window.RT_VERSION || '0.9.9';
   var KEY = { BACK: 461, ESC: 27, BS: 8, DEL: 46, ENTER: 13, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19, STOP: 413, RW: 412, FF: 417,
     CHUP: 427, CHDN: 428 };
@@ -2546,11 +2546,25 @@
     $('nTime1').textContent = fmtTime(t);
     var tip = $('nTip');
     if (P.scrub || P.seekBusy) {
-      var diff = Math.round(t - (V.currentTime || 0));
-      tip.textContent = fmtTime(t) + (P.scrub && Math.abs(diff) >= 1 ? '   ' + (diff > 0 ? '+' : '-') + fmtTime(Math.abs(diff)) : '');
-      tip.style.left = Math.max(0, Math.min(W - 300, fw - 150)) + 130 + 'px';
+      $('nTipT').textContent = fmtTime(t);
+      var img = P.scrub ? tipImg(P.it) : '', box = $('nTipImg');
+      if (img) {
+        if (box._u !== img) { box._u = img; box.style.backgroundImage = 'url("' + img.replace(/"/g, '%22') + '")'; }
+        tip.className = 'wimg';
+      } else { tip.className = ''; }
+      var tw = img ? 360 : 220;
+      tip.style.left = (Math.max(-130, Math.min(W - tw + 60, fw - tw / 2)) + 130) + 'px';
       tip.style.display = 'block';
-    } else { tip.style.display = 'none'; }
+      $('nRemain').style.visibility = (img && fw > W - 420) ? 'hidden' : 'visible';
+    } else { tip.style.display = 'none'; $('nRemain').style.visibility = 'visible'; }
+  }
+  /* imagen para la ventanita de adelantar: la del episodio o la de fondo de la pelicula */
+  function tipImg(it) {
+    if (!it || !showPosters) { return ''; }
+    var u = '';
+    if (it.t === 'episode') { u = (it.icon && (!it.ser || it.icon !== it.ser.icon)) ? it.icon : (it.ser && (it.ser.backdrop || it.ser.icon)) || it.icon; }
+    else { u = it.backdrop || it.icon; }
+    return u ? imgSz(u, 'w500') : '';
   }
   function nextCard() {
     var nc = $('nNext'); if (!nc) { return; }

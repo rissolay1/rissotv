@@ -495,7 +495,12 @@ svg.ic { width: 40px; height: 40px; fill: none; stroke: #fff; stroke-width: 2; s
 #nBarRow.on #nBuf, #nBarRow.on #nFill { height: 8px; }
 #nBarRow.on #nKnob { width: 34px; height: 34px; border-radius: 17px; top: -13px; margin-left: -6px; }
 #nRemain { left: auto; right: -70px; top: -20px; width: 160px; text-align: right; font-size: 28px; }
-#nTip { top: -100px; }
+#nTip { top: -84px; width: 220px; height: 60px; line-height: 60px; background: none; color: #fff; border-radius: 0; text-shadow: 0 2px 8px #000; }
+#nTipImg { display: none; }
+#nTipT { font-size: 36px; font-weight: bold; }
+#nTip.wimg { top: -290px; width: 360px; height: 270px; line-height: normal; }
+#nTip.wimg #nTipImg { display: block; width: 348px; height: 196px; border: 6px solid #fff; border-radius: 6px; background-color: #222; background-position: center; background-size: cover; background-repeat: no-repeat; box-shadow: 0 6px 24px rgba(0,0,0,.6); }
+#nTip.wimg #nTipT { margin-top: 12px; line-height: 50px; }
 #nChips { position: absolute; left: 300px; top: 985px; white-space: nowrap; }
 .nch { display: inline-block; height: 56px; line-height: 56px; padding: 0 26px; margin-right: 16px; border-radius: 28px; background: rgba(110,110,110,.55); font-size: 26px; font-weight: bold; color: #fff; vertical-align: top; position: relative; }
 .nch .okI { display: inline-block; width: 30px; height: 30px; fill: #fff; vertical-align: top; margin: 13px 10px 0 -6px; }
