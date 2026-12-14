@@ -1,0 +1,68 @@
+<div id="app">
+
+  <!-- LOGIN / CUENTAS -->
+  <div id="sLogin" class="screen">
+    <div class="brand big"><img src="logo.png" alt="RissoTv"></div>
+    <div class="sub">Escribe los datos de tu proveedor (Xtream)</div>
+    <div class="form">
+      <div class="lbl">Servidor (ej: http://servidor.com:8080)</div>
+      <input id="iHost" type="text" class="inp fz" autocomplete="off" autocorrect="off" autocapitalize="off">
+      <div class="lbl">Usuario</div>
+      <input id="iUser" type="text" class="inp fz" autocomplete="off" autocorrect="off" autocapitalize="off">
+      <div class="lbl">Contrase&ntilde;a</div>
+      <input id="iPass" type="text" class="inp fz" autocomplete="off" autocorrect="off" autocapitalize="off">
+      <div id="bLogin" class="btn fz">Entrar</div><div id="bPhone" class="btn fz">Usar el celular (QR)</div>
+    </div>
+    <div class="saved">
+      <div class="lbl">Cuentas guardadas (AMARILLO: borrar)</div>
+      <div id="savedList"></div>
+    </div>
+    <div id="loginMsg" class="msg"></div>
+  </div>
+
+  <!-- PERFILES -->
+  <div id="sProfiles" class="screen">
+    <div class="brand big"><img src="logo.png" alt="RissoTv"></div>
+    <div class="pftitle">&iquest;Qui&eacute;n est&aacute; viendo?</div>
+    <div id="pfRow"></div>
+    <div id="pfMsg" class="msg"></div>
+    <div class="pfhint">OK: entrar &nbsp;&nbsp; AMARILLO: editar perfil</div>
+  </div>
+
+  <!-- PRINCIPAL -->
+  <div id="sMain" class="screen">
+    <div id="top">
+      <div id="wx"></div>
+      <div class="brand"><img src="logo.png" alt="RissoTv"></div>
+      <div id="chip"></div>
+      <div id="topIcons"></div>
+      <div id="clock"></div>
+    </div>
+    <div id="content" class="tsv"><div id="cRows"></div></div>
+    <div id="side"></div>
+  </div>
+
+  <div id="pop"><div id="popBox"></div></div>
+  <div id="toast" class="toast"></div>
+</div>
+
+<video id="pv"></video>
+
+
+<!-- REPRODUCTOR (fuera de #app para que el video no se escale) -->
+<div id="sPlayer">
+  <div id="pOver">
+    <div id="pBack">&lt; Atr&aacute;s</div>
+    <div id="pBar">
+      <div id="pThumb"></div>
+      <div id="pTime1">00:00</div>
+      <div id="pTrack"><div id="pFill"></div><div id="pKnob"></div></div>
+      <div id="pTime2">00:00</div>
+      <div id="pTitle"></div>
+      <div id="pKeys"></div>
+    </div>
+    <div id="pPanel"></div>
+    <div id="pMsg"></div>
+    <div id="ppop"><div id="ppopBox"></div></div>
+  </div>
+</div>
