@@ -2156,9 +2156,9 @@
       if (!P) { return; }
       P.errN = 0; clearTimeout(P.stallT);
       if (V.src !== WT.src) { tracksWatch(); }
-      if (!P.preview) { centerIcon(V.paused ? 'pause' : ''); }
+      if (!P.preview && !V.paused) { P.userPaused = false; if ($('pIco').className === 'pause') { centerIcon(''); } }
     }, false);
-    V.addEventListener('pause', function () { if (P && !P.preview && !P.seekBusy) { centerIcon('pause'); uiShow(true); } }, false);
+    V.addEventListener('pause', function () { if (P && !P.preview && P.userPaused) { centerIcon('pause'); uiShow(true); } }, false);
     V.addEventListener('waiting', function () {
       if (!P || P.preview) { return; }
       spin(true);
@@ -2166,7 +2166,7 @@
       var at = V.currentTime || 0, me = P;
       P.stallT = setTimeout(function () {
         if (P !== me || P.preview || P.seekBusy || isLive(P.it)) { return; }
-        if (Math.abs((V.currentTime || 0) - at) < 1 && !V.paused) { rtLog('stall'); goTo(at, 'stall'); }
+        if (Math.abs((V.currentTime || 0) - at) < 1 && !V.paused) { rtLog('stall-pausa-5s'); try { V.pause(); } catch (e) {} setTimeout(function () { if (P === me) { safePlay(V); } }, 5000); }
       }, 12000);
     }, false);
     V.addEventListener('timeupdate', onTime, false);
@@ -2407,57 +2407,53 @@
     try { for (var i = 0; i < v.buffered.length; i++) { if (t >= v.buffered.start(i) && t <= v.buffered.end(i) - 2) { return true; } } } catch (e) {}
     return false;
   }
+  /* Un solo salto. Despues no se toca nada: solo se mira si el video avanza.
+     Si a los 3 s sigue trabado: una pausa de 5 s y reanudar (lo que destraba esta TV). Nada mas. */
   function goTo(t, why) {
     if (!P || !V) { return; }
     var v = V, my = ++P.seekId, d = durOf();
     if (d) { t = Math.min(t, d - 10); }
     t = Math.max(0, t);
     P.seekBusy = true; P.goalT = t; P.seekAt = new Date().getTime();
-    rtLog('goto ' + Math.round(t) + ' ' + (why || '') + (inBuf(v, t) ? ' buf' : ''));
     var cp = capGet();
+    rtLog('goto ' + Math.round(t) + ' ' + (why || '') + (inBuf(v, t) ? ' buf' : ''));
     if (why === 'usuario' && cp && cp.range === false && v.src.indexOf('.m3u8') < 0 && !P.rangeWarned && Math.abs(t - (v.currentTime || 0)) > 120) {
       P.rangeWarned = true;
       toast('Tu proveedor no deja saltar directo: la TV descarga hasta ese minuto. Prueba Ajustes, Modo de películas y series: Por partes (HLS)', 7000);
     }
-    if (!P.preview) { spin(true); paintBar(); }
+    P.userPaused = false;
+    if (!P.preview) { spin(true); centerIcon(''); paintBar(); }
     try { v.currentTime = t; } catch (x) {}
-    safePlay(v);
-    var step = 0, last = -1, n = 0;
+    if (v.paused) { safePlay(v); }
+    var t0 = new Date().getTime(), kicked = false, last = -1, okN = 0;
     function done(ok) {
       if (!P || P.seekId !== my) { return; }
       P.seekBusy = false; P.goalT = null; spin(false);
       if (ok) { P.lastGood = v.currentTime || t; setPos(P.it, P.lastGood); }
-      rtLog('goto-' + (ok ? 'ok' : 'fin') + ' paso' + step);
+      rtLog('goto-' + (ok ? 'ok' : 'sin-respuesta') + (kicked ? ' con-pausa' : ''));
       paintBar(); uiAutoHide();
     }
     function check() {
       if (!P || P.seekId !== my) { return; }
-      var c = v.currentTime || 0, near = Math.abs(c - t) < 20, moving = last >= 0 && c > last + 0.1 && !v.paused;
-      if (near && moving) { done(true); return; }
-      last = c; n++;
-      /* plan B: si en ~2 s no arranca, pausa corta y reanudar (lo que despierta a esta TV) */
-      if (step === 0 && n >= 4) {
-        step = 1; n = 0; last = -1;
-        try { v.pause(); } catch (e1) {}
+      var c = v.currentTime || 0;
+      if (!v.paused && last >= 0 && c > last + 0.05 && Math.abs(c - t) < 40) { okN++; if (okN >= 2) { done(true); return; } }
+      else { okN = 0; }
+      last = c;
+      var el = new Date().getTime() - t0;
+      if (!kicked && el > 3000) {
+        kicked = true; rtLog('pausa-5s');
+        try { v.pause(); } catch (e) {}
         setTimeout(function () {
           if (!P || P.seekId !== my) { return; }
-          if (Math.abs((v.currentTime || 0) - t) > 20) { try { v.currentTime = t; } catch (e2) {} }
-          safePlay(v); setTimeout(check, 500);
-        }, 1200);
+          safePlay(v); t0 = new Date().getTime(); last = -1; okN = 0;
+          setTimeout(check, 400);
+        }, 5000);
         return;
       }
-      /* plan C: pausa mas larga */
-      if (step === 1 && n >= 6) {
-        step = 2; n = 0; last = -1;
-        try { v.pause(); } catch (e3) {}
-        try { v.currentTime = t; } catch (e4) {}
-        setTimeout(function () { if (!P || P.seekId !== my) { return; } safePlay(v); setTimeout(check, 600); }, 4000);
-        return;
-      }
-      if (step === 2 && n >= 10) { done(false); safePlay(v); return; }
-      setTimeout(check, 500);
+      if (kicked && el > 8000) { done(false); return; }
+      setTimeout(check, 400);
     }
-    setTimeout(check, 500);
+    setTimeout(check, 400);
   }
 
   /* elegir el minuto con las flechas (el video sigue mientras eliges) */
@@ -2611,8 +2607,9 @@
   function togglePause() {
     var v = (P && !P.preview) ? V : null;
     if (!v || isLive(P.it)) { return; }
-    if (v.paused) { safePlay(v); centerIcon('play'); }
-    else { v.pause(); centerIcon('pause'); }
+    if (P.seekBusy) { P.seekId++; P.seekBusy = false; P.goalT = null; spin(false); }
+    if (v.paused) { P.userPaused = false; safePlay(v); centerIcon('play'); }
+    else { P.userPaused = true; v.pause(); centerIcon('pause'); }
     paintPP(); uiShow(false);
   }
 

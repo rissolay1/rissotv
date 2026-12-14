@@ -463,3 +463,4 @@ svg.ic { width: 40px; height: 40px; fill: none; stroke: #fff; stroke-width: 2; s
 .nbt.b-ff i:after { margin-left: 4px; }
 .nbt span { display: inline-block; }
 #pPct { position: absolute; left: 900px; top: 520px; width: 120px; text-align: center; font-size: 30px; font-weight: bold; color: #fff; text-shadow: 0 0 6px #000; display: none; }
+#pIco, #pSpin, #pPct { z-index: 20; }
