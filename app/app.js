@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.RT_VERSION || '0.9.7';
+  var VERSION = window.RT_VERSION || '0.9.8';
   var KEY = { BACK: 461, ESC: 27, BS: 8, DEL: 46, ENTER: 13, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19, STOP: 413, RW: 412, FF: 417,
     CHUP: 427, CHDN: 428 };
@@ -1911,9 +1911,14 @@
         var d = mkdiv('lcard fz', '<div class="ln">' + esc(l.name) + '</div><div class="lu">' + esc(l.url) + '</div>' +
           '<div class="lc">' + (c ? c.total + ' elementos' : 'Sin cargar') + '</div>');
         d._act = function () { openM3U(l); };
-        d._fav = function () { m3uLists.splice(idx, 1); LS.set('rt_m3u', m3uLists); toast('Lista borrada'); renderListsSection(); focusContent(); };
+        d._fav = function () { askDelList(l); };
         box.appendChild(d);
       }(m3uLists[i], i));
+    }
+    if (m3uLists.length) {
+      var del = mkdiv('lcard add del fz', 'Eliminar listas');
+      del._act = function () { openDelLists(); };
+      box.appendChild(del);
     }
     var add = mkdiv('lcard add fz', '+ Agregar lista');
     add._act = function () { openM3UForm(); };
@@ -1923,7 +1928,44 @@
     box.appendChild(addp);
     host.appendChild(box);
     host.appendChild(mkdiv('lnote', 'Pega el enlace directo de tu lista M3U. Se oculta todo el contenido para adultos. ' +
-      'Las listas muy grandes (decenas de miles de elementos) tardan en cargar en la TV: si puedes, usa la cuenta Xtream. AMARILLO sobre una lista: borrarla.'));
+      'Las listas muy grandes (decenas de miles de elementos) tardan en cargar en la TV: si puedes, usa la cuenta Xtream. Para borrar listas usa "Eliminar listas" (o AMARILLO sobre una lista).'));
+  }
+
+  /* eliminar listas M3U (con confirmacion) */
+  function delLists(arr) {
+    for (var i = 0; i < arr.length; i++) {
+      for (var j = m3uLists.length - 1; j >= 0; j--) { if (m3uLists[j] === arr[i]) { delete m3uCache[m3uLists[j].url]; m3uLists.splice(j, 1); } }
+    }
+    LS.set('rt_m3u', m3uLists);
+    closePop();
+    toast(arr.length === 1 ? 'Lista eliminada' : arr.length + ' listas eliminadas');
+    if (loadedSec === 'lists') { renderListsSection(); focusContent(); }
+  }
+  function askDelList(l) {
+    openPop('¿Eliminar la lista "' + l.name + '"?', [
+      { label: 'Sí, eliminar', act: function () { delLists([l]); } },
+      { label: 'Cancelar', act: function () { closePop(); } }
+    ]);
+  }
+  function openDelLists() {
+    var rows = [];
+    for (var i = 0; i < m3uLists.length; i++) {
+      (function (l) {
+        var c = m3uCache[l.url];
+        rows.push({ label: l.name, value: c ? c.total + ' elementos' : 'Eliminar', act: function () { closePop(); askDelList(l); } });
+      }(m3uLists[i]));
+    }
+    if (m3uLists.length > 1) {
+      rows.push({ label: 'Eliminar todas (' + m3uLists.length + ')', act: function () {
+        closePop();
+        openPop('¿Eliminar las ' + m3uLists.length + ' listas M3U?', [
+          { label: 'Sí, eliminar todas', act: function () { delLists(m3uLists.slice(0)); } },
+          { label: 'Cancelar', act: function () { closePop(); } }
+        ]);
+      } });
+    }
+    rows.push({ label: 'Cancelar', act: function () { closePop(); } });
+    openPop('Elige la lista que quieres eliminar', rows);
   }
 
   function openM3UForm() {

@@ -202,6 +202,7 @@ svg.ic { width: 40px; height: 40px; fill: none; stroke: #fff; stroke-width: 2; s
 .lcard .lc { font-size: 26px; color: #f0c040; margin-top: 6px; }
 .lcard.on { background: #2a2a2a; }
 .lcard.add { line-height: 106px; text-align: center; font-size: 36px; font-weight: bold; color: #f0c040; }
+.lcard.add.del { color: #e06060; }
 .lnote { padding: 10px 8px; font-size: 26px; color: #888; line-height: 36px; width: 1500px; }
 
 /* ventana emergente */
