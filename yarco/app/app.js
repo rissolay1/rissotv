@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.1.1';
+  var VERSION = '1.1.2';
   var KEY = { BACK: 461, ESC: 27, BS: 8, DEL: 46, ENTER: 13, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19, STOP: 413, RW: 412, FF: 417,
     CHUP: 427, CHDN: 428 };
@@ -2233,8 +2233,36 @@
     if (window.RT_PX_TEST) { PX.port = window.RT_PX_TEST; PX.ver = window.RT_PX_VER || 0; pxPing(); return; }
     if (typeof PalmServiceBridge === 'undefined') { PX.why = 'no es una TV'; return; }
     PX.br = luna('luna://com.yarcotv.app.service/proxy', { subscribe: true }, function (r) {
-      if (r && r.returnValue && r.port) { PX.port = r.port; PX.ver = r.ver || 0; pxPing(); }
+      if (r && r.returnValue && r.port) { PX.port = r.port; PX.ver = r.ver || 0; PX.canRestart = !!r.canRestart; pxPing(); pxStale(); }
       else if (!PX.ok) { PX.why = (r && r.errorText) ? r.errorText : 'el instalador no trae el proxy (instala la version nueva)'; }
+    });
+  }
+  /* Al reinstalar con webOS Dev Manager, la TV puede seguir usando el servicio VIEJO que ya estaba corriendo
+     (el nuevo recien se carga al reiniciar la TV). Si el instalador es nuevo pero el servicio responde una
+     version vieja, se suelta el servicio para que webOS lo cierre y se vuelve a pedir: arranca el nuevo. */
+  var PX_NEED = 5;
+  function ipkVersion(cb) {
+    var x = new XMLHttpRequest(), fin = false;
+    function end(v) { if (fin) { return; } fin = true; cb(v); }
+    try {
+      x.open('GET', 'appinfo.json', true);
+      x.onreadystatechange = function () { if (x.readyState === 4) { var o = null; try { o = JSON.parse(x.responseText); } catch (e) {} end(o && o.version ? String(o.version) : ''); } };
+      x.send(null);
+    } catch (e2) { end(''); }
+    setTimeout(function () { end(''); }, 3000);
+  }
+  function pxStale() {
+    if ((PX.ver || 0) >= PX_NEED || (PX.restarts || 0) >= 2) { return; }
+    ipkVersion(function (v) {
+      PX.ipk = v;
+      if (!v || verCmp(v, '1.1.0') < 0) { rtLog('instalador ' + (v || '?') + ': falta instalar YarcoTV_1.1.1.ipk'); return; }
+      PX.restarts = (PX.restarts || 0) + 1;
+      rtLog('instalador ' + v + ' pero servicio v' + PX.ver + ': se reinicia el servicio (' + PX.restarts + ')');
+      toast('Activando el servicio nuevo de la TV, espera unos segundos…', 12000);
+      if (PX.canRestart) { luna('luna://com.yarcotv.app.service/restart', {}, function () {}); }
+      try { if (PX.br) { PX.br.cancel(); } } catch (e) {}
+      PX.br = null; PX.ok = false; PX.port = 0; PX.why = 'reiniciando el servicio';
+      setTimeout(function () { pxStart(); }, 15000);
     });
   }
   /* estado de FFmpeg en la TV (modo fluido) */
