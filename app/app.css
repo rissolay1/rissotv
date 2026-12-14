@@ -528,3 +528,14 @@ svg.ic { width: 40px; height: 40px; fill: none; stroke: #fff; stroke-width: 2; s
 .qrgot { margin-top: 18px; max-height: 230px; overflow: hidden; }
 .qrit { padding: 12px 18px; margin-bottom: 8px; background: #1a1a1a; border-radius: 8px; font-size: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qrit span { display: block; font-size: 22px; color: #aaa; margin-top: 4px; }
+
+/* subtitulos desactivados: la capa de texto del navegador no se muestra */
+#pv.nosub::-webkit-media-text-track-container { display: none !important; }
+#pv.nosub::cue { color: transparent !important; background: transparent !important; }
+
+/* barra de progreso por GPU */
+#nFill, #nBuf { width: 1440px !important; -webkit-transform-origin: 0 0; transform-origin: 0 0; -webkit-transform: scaleX(0); transform: scaleX(0); }
+#nKnob { -webkit-transform: translate3d(0,0,0); transform: translate3d(0,0,0); will-change: transform; }
+
+/* datos tecnicos bajo el aviso de error */
+#pMsgD { position: absolute; left: 150px; top: 590px; width: 1620px; box-sizing: border-box; padding: 8px 14px; background: rgba(0,0,0,.78); border-radius: 8px; font-size: 20px; line-height: 26px; color: #9fe39f; white-space: pre-wrap; text-shadow: 0 0 6px #000; display: none; z-index: 21; }

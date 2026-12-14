@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '0.9.17';
+  var VERSION = '0.9.18';
   var KEY = { BACK: 461, ESC: 27, BS: 8, DEL: 46, ENTER: 13, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19, STOP: 413, RW: 412, FF: 417,
     CHUP: 427, CHDN: 428 };
@@ -2314,6 +2314,7 @@
     V.addEventListener('loadstart', function () { if (vSrc() && vSrc() !== WT.src) { tracksWatch(); } }, false);
     V.addEventListener('loadedmetadata', onMeta, false);
     V.addEventListener('playing', function () {
+      subsEnforceSoon();
       if (P && P.opening) { return; }
       spin(false); posterHide();
       if (!P) { return; }
@@ -2592,6 +2593,7 @@
   }
   function shownTime() {
     if (P.scrub) { return P.scrub.t; }
+    if (P.failT != null) { return P.failT; }
     if (P.seekBusy && P.goalT != null) { return P.goalT; }
     return V ? (V.currentTime || 0) : 0;
   }
@@ -2608,20 +2610,23 @@
     paintBar();
     nextCard();
   }
+  /* la barra se mueve con la tarjeta grafica (transform) y solo se toca lo que cambio: se ve fluida en la TV */
+  function setTf(el, v) { if (el && el._tf !== v) { el._tf = v; el.style.webkitTransform = v; el.style.transform = v; } }
+  function setTxt(el, v) { if (el && el._tx !== v) { el._tx = v; el.textContent = v; } }
   function paintBar() {
     if (!P || isLive(P.it) || P.mode === 'none' && !P.scrub) { return; }
     var d = durOf(), t = shownTime(), W = 1440;
     var fw = d > 0 ? Math.max(0, Math.min(W, Math.round(W * t / d))) : 0;
-    $('nFill').style.width = fw + 'px';
-    $('nKnob').style.left = (fw - 14) + 'px';
+    setTf($('nFill'), 'scaleX(' + (fw / W).toFixed(4) + ')');
+    setTf($('nKnob'), 'translate3d(' + fw + 'px,0,0)');
     var bw = 0;
     try { var b = V.buffered; for (var i = 0; i < b.length; i++) { if (b.start(i) <= (V.currentTime || 0) + 1) { bw = Math.max(bw, b.end(i)); } } } catch (e) {}
-    $('nBuf').style.width = (d > 0 ? Math.min(W, Math.round(W * bw / d)) : 0) + 'px';
-    $('nRemain').textContent = d ? fmtTime(Math.max(0, d - t)) : '';
-    $('nTime1').textContent = fmtTime(t);
+    setTf($('nBuf'), 'scaleX(' + (d > 0 ? Math.min(1, bw / d) : 0).toFixed(3) + ')');
+    setTxt($('nRemain'), d ? fmtTime(Math.max(0, d - t)) : '');
+    setTxt($('nTime1'), fmtTime(t));
     var tip = $('nTip');
     if (P.scrub || P.seekBusy) {
-      $('nTipT').textContent = fmtTime(t);
+      setTxt($('nTipT'), fmtTime(t));
       var img = '', box = $('nTipImg');
       if (img) {
         if (box._u !== img) { box._u = img; box.style.backgroundImage = 'url("' + img.replace(/"/g, '%22') + '")'; }
@@ -2711,6 +2716,7 @@
       if (o && o.mode !== 'plain') { LS.set('rt_seekmode', o.mode); }
     }
     rtLog('salto-' + (ok ? 'ok' : 'fallo') + (o ? ' ' + o.mode + ' #' + o.attempt : ''));
+    subsEnforceSoon();
     if (P.preview) { return; }
     paintBar(); uiAutoHide();
   }
@@ -2798,6 +2804,19 @@
     P.failT = t;
     msg('No cargó en ' + fmtTime(t) + '. OK: reintentar  ·  Ruedita: abrir en el reproductor de LG');
     uiZone('bar');
+    /* datos tecnicos debajo del aviso: con una foto se ve que respondio el proveedor */
+    var me = P;
+    consNow(function () {
+      pxLog(function (pl) {
+        if (P !== me || P.failT == null) { return; }
+        var c = capGet(), lines = ['v' + VERSION + ' · proxy: ' + PX.why + ' · video por: ' + (isPx() ? 'proxy' : 'directo') + ' · conexiones cuenta: ' + (P.cons || '?') +
+          ' · formato: ' + (c ? c.ext : '?') + ' · range: ' + (c ? c.range + '(' + c.rangeSt + ')' : '?') + ' · hls: ' + (c ? c.hls : '?') + ' · salto: ' + (LS.get('rt_seekmode', '') || 'auto') + (LS.get('rt_nomo', false) ? '/sin-mo' : '')];
+        lines = lines.concat(RTLOG.slice(-4));
+        if (pl.length) { lines.push('-- proveedor:'); lines = lines.concat(pl.slice(-4)); }
+        var e = $('pMsgD'); if (!e) { e = document.createElement('div'); e.id = 'pMsgD'; $('pOver').appendChild(e); }
+        e.textContent = lines.join('\n'); e.style.display = 'block';
+      });
+    });
   }
   function goTo(t, why) {
     if (!P || !V) { return; }
@@ -2856,6 +2875,7 @@
   function msg(t) {
     if (t === 'Cargando...') { spin(true); t = ''; }
     var m = $('pMsg'); m.textContent = t; m.style.display = t ? 'block' : 'none';
+    if (!t) { var dd = $('pMsgD'); if (dd) { dd.style.display = 'none'; } }
   }
   /* carga con porcentaje (0-100 %), calculado con lo que la TV ya descargo desde el punto que pediste */
   var spinT = null, spinPct = 0;
@@ -2954,6 +2974,7 @@
   }
   function chooseSubs(on) {
     var ti = trackInfo(), q, best = 0, nm;
+    if (!on) { var po = LS.get('rt_lang', { a: '', s: '' }); po.s = ''; LS.set('rt_lang', po); WT.sSel = -1; subsOffNow(); subsEnforceSoon(); }
     if (!ti.nSubs) { if (on) { toast('Este video no trae subtítulos'); } return; }
     for (q = 0; q < ti.nSubs; q++) {
       nm = WT.subs.length ? WT.subs[q] : langName(ti.tt[q].language || ti.tt[q].label, q, 's');
@@ -2962,6 +2983,7 @@
     if (WT.subs.length) { selSub(on ? best : -1); }
     else if (ti.tt) {
       for (q = 0; q < ti.tt.length; q++) { ti.tt[q].mode = (on && q === best) ? 'showing' : 'disabled'; }
+      if (on) { subsOnAllowed(); }
       var pp = LS.get('rt_lang', { a: '', s: '' }); pp.s = on ? 'si' : ''; LS.set('rt_lang', pp);
     }
   }
@@ -2995,6 +3017,9 @@
   }
   function buildChips() {
     if (!P) { return; }
+    var tiS = trackInfo(), sig = [P.it && (P.it.t + ':' + P.it.id), tiS.audio.join(','), tiS.cur, tiS.nSubs, tiS.subsOn].join('|');
+    if ($('nChips').childNodes.length && $('nChips')._sig === sig) { return; }
+    $('nChips')._sig = sig;
     var row = $('nChips'), keepIdx = -1, i;
     if (P.zone === 'chips' && cur && row.contains(cur)) { for (i = 0; i < row.childNodes.length; i++) { if (row.childNodes[i] === cur) { keepIdx = i; } } }
     row.innerHTML = '';
@@ -3237,6 +3262,8 @@
     for (i = 0; i < a.length; i++) { WT.audio.push(langName(a[i].language, i, 'a')); }
     for (i = 0; i < t.length; i++) { WT.subs.push(langName(t[i].language, i, 's')); }
     if (P && !P.preview && $('nChips')) { setTimeout(buildChips, 50); }
+    /* subtitulos desactivados: se vuelven a apagar cada vez que la TV informa el video (al cargar o tras saltar) */
+    if (!subsWanted()) { subsOffNow(); }
     /* el idioma preferido se aplica UNA vez por video y nunca durante un salto */
     if (WT.applied || (P && (P.seekBusy || P.opening))) { return; }
     WT.applied = true;
@@ -3265,12 +3292,31 @@
     if (!auto) { nudge(); toast('Audio: ' + (WT.audio[i] || '')); }
     if (!auto) { var p = LS.get('rt_lang', { a: '', s: '' }); p.a = WT.audio[i] || ''; LS.set('rt_lang', p); }
   }
+  function subsWanted() { return !!LS.get('rt_lang', { a: '', s: '' }).s; }
+  /* apaga los subtitulos por todos los caminos: pistas del navegador, capa de texto y reproductor de la TV */
+  function subsOffNow() {
+    var tt = V && V.textTracks;
+    if (tt) { for (var q = 0; q < tt.length; q++) { try { tt[q].mode = 'disabled'; } catch (e) {} } }
+    if (V && !/\bnosub\b/.test(V.className)) { V.className = (V.className + ' nosub').replace(/^\s+/, ''); }
+    if (WT.mid && !(P && P.opening)) { luna('luna://com.webos.media/setSubtitleEnable', { enable: false, mediaId: WT.mid }); }
+  }
+  function subsOnAllowed() { if (V) { V.className = V.className.replace(/\s*\bnosub\b/g, ''); } }
+  /* la TV puede activar sola la pista que el archivo trae "por defecto" al terminar de cargar o tras un salto:
+     si el usuario los quiere desactivados, se vuelven a apagar en esos momentos */
   function subsApplyPref() {
-    var on = !!LS.get('rt_lang', { a: '', s: '' }).s, tt = V && V.textTracks;
-    if (!on && tt) { for (var q = 0; q < tt.length; q++) { try { tt[q].mode = 'disabled'; } catch (e) {} } }
+    if (subsWanted()) { subsOnAllowed(); return; }
+    subsOffNow();
+  }
+  function subsEnforceSoon() {
+    if (subsWanted()) { return; }
+    subsOffNow();
+    setTimeout(function () { if (!subsWanted()) { subsOffNow(); } }, 1200);
+    setTimeout(function () { if (!subsWanted()) { subsOffNow(); } }, 4000);
   }
   function selSub(i, auto) {
     WT.sSel = i;
+    if (i < 0) { if (V && !/\bnosub\b/.test(V.className)) { V.className = (V.className + ' nosub').replace(/^\s+/, ''); } }
+    else { subsOnAllowed(); }
     if (WT.mid) {
       if (i < 0) { luna('luna://com.webos.media/setSubtitleEnable', { enable: false, mediaId: WT.mid }); }
       else {
@@ -3377,7 +3423,8 @@
       var nSubs = WT.subs.length || (tt ? tt.length : 0);
       var subsOn = WT.subs.length ? WT.sSel >= 0 : (tt ? (function () { for (var q = 0; q < tt.length; q++) { if (tt[q].mode === 'showing') { return true; } } return false; }()) : false);
       group('Subtítulos', ['Desactivados', 'Activados'], subsOn ? 1 : 0, function (k) {
-        if (!nSubs) { toast('Este video no trae subtítulos'); return; }
+        if (!k) { var po = LS.get('rt_lang', { a: '', s: '' }); po.s = ''; LS.set('rt_lang', po); WT.sSel = -1; subsOffNow(); subsEnforceSoon(); }
+        if (!nSubs) { if (k) { toast('Este video no trae subtítulos'); } else { toast('Subtítulos desactivados. Si siguen saliendo, vienen grabados en la imagen del video', 5000); } return; }
         var best = 0, q, nm;
         for (q = 0; q < nSubs; q++) {
           nm = WT.subs.length ? WT.subs[q] : langName(tt[q].language || tt[q].label, q, 's');
