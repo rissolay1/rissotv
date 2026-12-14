@@ -32,8 +32,13 @@ body { font-family: Roboto, "Segoe UI", Arial, Helvetica, sans-serif; color: #ff
 #sLogin .brand.big { margin-top: 30px; height: 150px; }
 #sLogin .brand.big img { height: 150px; }
 #sLogin .btn { margin-top: 24px; }
-#savedList .it { width: 1000px; box-sizing: border-box; padding: 14px 20px; background: #141414; margin-bottom: 8px;
-  border-radius: 8px; font-size: 28px; }
+#savedList .srow { white-space: nowrap; margin-bottom: 8px; }
+#savedList .it { display: inline-block; vertical-align: top; width: 780px; box-sizing: border-box; padding: 14px 20px; background: #141414;
+  border-radius: 8px; font-size: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#savedList .itdel { display: inline-block; vertical-align: top; width: 200px; margin-left: 20px; box-sizing: border-box; padding: 14px 0; text-align: center;
+  background: #141414; border-radius: 8px; font-size: 28px; color: #e06060; font-weight: bold; }
+#savedList .itdel.all { width: 1000px; margin-left: 0; margin-top: 6px; }
+#savedList .itdel.on { background: #c0392b; color: #fff; }
 
 /* perfiles */
 .pftitle { text-align: center; font-size: 54px; margin: 40px 0 60px 0; font-weight: bold; }
@@ -517,3 +522,4 @@ svg.ic { width: 40px; height: 40px; fill: none; stroke: #fff; stroke-width: 2; s
 .updn { font-size: 28px; color: #ccc; margin-top: 18px; line-height: 38px; }
 .updb { margin-top: 26px; }
 .updb .btn { margin: 10px 14px 0 14px; min-width: 300px; box-sizing: border-box; }
+#savedList { max-height: 300px; overflow: hidden; width: 1000px; }

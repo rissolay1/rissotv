@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '0.9.13';
+  var VERSION = '0.9.14';
   var KEY = { BACK: 461, ESC: 27, BS: 8, DEL: 46, ENTER: 13, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19, STOP: 413, RW: 412, FF: 417,
     CHUP: 427, CHDN: 428 };
@@ -734,13 +734,42 @@
     var box = $('savedList');
     box.innerHTML = '';
     for (var i = 0; i < accts.length; i++) {
-      (function (a, idx) {
+      (function (a) {
+        var row = mkdiv('srow', '');
         var d = mkdiv('it fz', esc(a.user + '  @  ' + a.host.replace(/^https?:\/\//, '')));
         d._act = function () { loginWith({ host: a.host, user: a.user, pass: a.pass }); };
-        d._fav = function () { accts.splice(idx, 1); saveAccts(); renderSaved(); setCur($('bLogin')); toast('Cuenta borrada'); };
-        box.appendChild(d);
-      }(accts[i], i));
+        d._fav = function () { askDelAcct([a]); };
+        var x = mkdiv('itdel fz', 'Eliminar');
+        x._act = function () { askDelAcct([a]); };
+        row.appendChild(d); row.appendChild(x);
+        box.appendChild(row);
+      }(accts[i]));
     }
+    if (accts.length > 1) {
+      var all = mkdiv('itdel all fz', 'Eliminar todas (' + accts.length + ')');
+      all._act = function () { askDelAcct(accts.slice(0)); };
+      box.appendChild(all);
+    }
+    var lb = $('sLogin').querySelector('.saved .lbl');
+    if (lb) { lb.textContent = accts.length ? 'Cuentas y listas guardadas' : ''; }
+  }
+  /* eliminar cuentas / listas guardadas (con confirmacion) */
+  function askDelAcct(arr) {
+    var one = arr.length === 1, a0 = arr[0];
+    openPop(one ? '¿Eliminar "' + a0.user + ' @ ' + a0.host.replace(/^https?:\/\//, '') + '"?' : '¿Eliminar las ' + arr.length + ' cuentas guardadas?', [
+      { label: one ? 'Sí, eliminar' : 'Sí, eliminar todas', act: function () {
+        for (var i = 0; i < arr.length; i++) {
+          for (var j = accts.length - 1; j >= 0; j--) { if (accts[j] === arr[i]) { accts.splice(j, 1); } }
+          if ($('iHost').value === normHost(arr[i].host) && $('iUser').value === arr[i].user) { $('iHost').value = ''; $('iUser').value = ''; $('iPass').value = ''; }
+        }
+        saveAccts();
+        closePop();
+        renderSaved();
+        setCur(accts.length ? $('savedList').querySelector('.it') : $('bPhone'));
+        toast(one ? 'Eliminada' : 'Se eliminaron ' + arr.length);
+      } },
+      { label: 'Cancelar', act: function () { closePop(); } }
+    ]);
   }
 
   function openLogin(err) {
