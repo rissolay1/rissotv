@@ -414,3 +414,4 @@ svg.ic { width: 40px; height: 40px; fill: none; stroke: #fff; stroke-width: 2; s
 #pIco.pause:before { left: 60px; } #pIco.pause:after { left: 98px; }
 #pIco.play:before { content: ''; position: absolute; left: 68px; top: 48px; width: 0; height: 0; border-top: 42px solid transparent; border-bottom: 42px solid transparent; border-left: 66px solid #fff; }
 #pDbg { position: absolute; left: 40px; top: 120px; width: 1500px; padding: 16px 22px; background: rgba(0,0,0,.8); color: #9f9; font-size: 24px; line-height: 36px; white-space: pre; display: none; font-family: monospace; }
+#pPoster { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background-size: cover; background-position: center; display: none; opacity: .45; }
