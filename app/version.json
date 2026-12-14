@@ -1,1 +1,1 @@
-{"version":"0.9.6","notas":"Conexión optimizada (proxy en la TV) para adelantar sin congelarse; nunca vuelve a 0:00 al saltar"}
+{"version":"0.9.7","notas":"Espera a que el proveedor libere la conexión antes de saltar; diagnóstico completo en la pantalla verde"}
