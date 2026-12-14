@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '0.9.14';
+  var VERSION = '0.9.15';
   var KEY = { BACK: 461, ESC: 27, BS: 8, DEL: 46, ENTER: 13, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19, STOP: 413, RW: 412, FF: 417,
     CHUP: 427, CHDN: 428 };
@@ -797,7 +797,7 @@
       for (var i = 0; i < accts.length; i++) {
         if (!(accts[i].host === acct.host && accts[i].user === acct.user)) { out.push(accts[i]); }
       }
-      accts = out.slice(0, 8); saveAccts();
+      accts = out.slice(0, 20); saveAccts();
       cache = {};
       ok();
     }, function (err) { acct = null; fail(err); });
@@ -2064,7 +2064,8 @@
       '<div class="qrtx"><div class="qrh">1. Conecta el celular al mismo WiFi que la TV.</div>' +
       '<div class="qrh">2. Escanea este c&oacute;digo con la c&aacute;mara.</div>' +
       '<div class="qrh">3. Escribe ' + (mode === 'm3u' ? 'el enlace de tu lista M3U' : 'tu servidor, usuario y contrase&ntilde;a (o pega el enlace completo)') + ' y toca <b>Enviar a la TV</b>.</div>' +
-      '<div class="qru"></div><div class="qrs">Preparando...</div></div>');
+      '<div class="qrh">Puedes enviar varias, una tras otra, sin volver a escanear.</div>' +
+      '<div class="qru"></div><div class="qrs">Preparando...</div><div class="qrgot sv"></div></div>');
     pushScreen(root);
     backBtn(root);
     var cv = root.querySelector('canvas'), st = root.querySelector('.qrs'), uu = root.querySelector('.qru'), br = null, closed = false;
@@ -2077,21 +2078,39 @@
         try { drawQR(cv, r.url); } catch (e) { st.textContent = 'No se pudo dibujar el QR'; }
         uu.textContent = r.url; st.textContent = 'Esperando datos del celular...';
       } else if (r.ip === '') { st.textContent = 'La TV no tiene conexion de red.'; }
-      if (r.data) {
-        var d = r.data;
-        root._close();
-        if (d.kind === 'm3u') {
-          m3uLists.push({ name: d.name || ('Lista ' + (m3uLists.length + 1)), url: d.url }); LS.set('rt_m3u', m3uLists);
-          popScreen(); toast('Lista agregada');
-          if (loadedSec === 'lists' && curRoot === $('sMain')) { renderListsSection(); focusContent(); }
-        } else {
-          popScreen();
-          if (curRoot !== $('sLogin')) { openLogin(); }
-          loginWith({ host: d.host, user: d.user, pass: d.pass });
-        }
-      }
+      if (r.data) { phoneGot(root, r.data); }
     });
     setCur(root.querySelector('.backbtn'));
+  }
+  /* algo llego desde el celular: se guarda y la pantalla del QR sigue abierta para recibir mas */
+  function phoneGot(root, d) {
+    var box = root.querySelector('.qrgot');
+    root.querySelector('.qrs').textContent = 'Recibido. Puedes enviar otra desde el celular, o pulsa ATRÁS.';
+    if (d.kind === 'm3u') {
+      var l = { name: d.name || ('Lista ' + (m3uLists.length + 1)), url: d.url };
+      m3uLists.push(l); LS.set('rt_m3u', m3uLists);
+      var rm = mkdiv('qrit fz', '✓ Lista M3U: ' + esc(l.name) + '<span>OK para abrirla</span>');
+      rm._act = function () { root._close(); popScreen(); openM3U(l); };
+      box.appendChild(rm);
+      toast('Lista agregada: ' + l.name);
+      if (loadedSec === 'lists' && $('sMain').style.display !== 'none') { try { renderListsSection(); } catch (e) {} }
+      return;
+    }
+    var a = { host: normHost(d.host), user: trim(d.user), pass: trim(d.pass) };
+    var it = mkdiv('qrit fz', 'Comprobando ' + esc(a.user + ' @ ' + a.host.replace(/^https?:\/\//, '')) + '...');
+    box.appendChild(it);
+    xhrGet(a.host + '/player_api.php?username=' + encodeURIComponent(a.user) + '&password=' + encodeURIComponent(a.pass), 15000, function (t) {
+      var j = null; try { j = JSON.parse(t); } catch (e) {}
+      var ui = j && j.user_info;
+      if (!ui || String(ui.auth) !== '1') { it.innerHTML = '✗ ' + esc(a.user + ' @ ' + a.host.replace(/^https?:\/\//, '')) + '<span>usuario o contraseña incorrectos</span>'; it._act = function () {}; return; }
+      var out = [a];
+      for (var i = 0; i < accts.length; i++) { if (!(accts[i].host === a.host && accts[i].user === a.user)) { out.push(accts[i]); } }
+      accts = out.slice(0, 20); saveAccts();
+      try { renderSaved(); } catch (e2) {}
+      it.innerHTML = '✓ ' + esc(a.user + ' @ ' + a.host.replace(/^https?:\/\//, '')) + '<span>guardada · OK para entrar</span>';
+      it._act = function () { root._close(); popScreen(); if (curRoot !== $('sLogin')) { openLogin(); } loginWith({ host: a.host, user: a.user, pass: a.pass }); };
+      toast('Cuenta guardada: ' + a.user);
+    }, function (err) { it.innerHTML = '✗ ' + esc(a.user + ' @ ' + a.host.replace(/^https?:\/\//, '')) + '<span>' + esc(err) + '</span>'; it._act = function () {}; });
   }
 
   function isLiveUrl(u) { return /\/live\//i.test(u) || (!/\/(movie|series)\//i.test(u) && /\.(m3u8|ts)(\?|$)/i.test(u)); }

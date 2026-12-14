@@ -523,3 +523,8 @@ svg.ic { width: 40px; height: 40px; fill: none; stroke: #fff; stroke-width: 2; s
 .updb { margin-top: 26px; }
 .updb .btn { margin: 10px 14px 0 14px; min-width: 300px; box-sizing: border-box; }
 #savedList { max-height: 300px; overflow: hidden; width: 1000px; }
+
+/* lo recibido desde el celular */
+.qrgot { margin-top: 18px; max-height: 230px; overflow: hidden; }
+.qrit { padding: 12px 18px; margin-bottom: 8px; background: #1a1a1a; border-radius: 8px; font-size: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qrit span { display: block; font-size: 22px; color: #aaa; margin-top: 4px; }
