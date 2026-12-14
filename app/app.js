@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '0.9.15';
+  var VERSION = '0.9.16';
   var KEY = { BACK: 461, ESC: 27, BS: 8, DEL: 46, ENTER: 13, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19, STOP: 413, RW: 412, FF: 417,
     CHUP: 427, CHDN: 428 };
@@ -167,7 +167,7 @@
   function api(params, ok, fail) {
     var url = acct.host + '/player_api.php?username=' + encodeURIComponent(acct.user) +
       '&password=' + encodeURIComponent(acct.pass) + (params ? '&' + params : '');
-    xhrGet(url, 40000, function (txt) {
+    xhrGet(url, 120000, function (txt) {
       var d;
       try { d = JSON.parse(txt); } catch (e) { fail('El servidor no respondio como Xtream'); return; }
       ok(d);
@@ -2097,51 +2097,44 @@
       return;
     }
     var a = { host: normHost(d.host), user: trim(d.user), pass: trim(d.pass) };
-    var it = mkdiv('qrit fz', 'Comprobando ' + esc(a.user + ' @ ' + a.host.replace(/^https?:\/\//, '')) + '...');
+    var lbl = esc(a.user + ' @ ' + a.host.replace(/^https?:\/\//, ''));
+    /* se guarda en cuanto llega; la comprobacion va despues, de una en una y sin apuro */
+    saveAcctFront(a);
+    var it = mkdiv('qrit fz', '… ' + lbl + '<span>guardada · comprobando con el servidor...</span>');
+    it._act = function () { root._close(); popScreen(); if (curRoot !== $('sLogin')) { openLogin(); } loginWith({ host: a.host, user: a.user, pass: a.pass }); };
     box.appendChild(it);
-    xhrGet(a.host + '/player_api.php?username=' + encodeURIComponent(a.user) + '&password=' + encodeURIComponent(a.pass), 15000, function (t) {
-      var j = null; try { j = JSON.parse(t); } catch (e) {}
-      var ui = j && j.user_info;
-      if (!ui || String(ui.auth) !== '1') { it.innerHTML = '✗ ' + esc(a.user + ' @ ' + a.host.replace(/^https?:\/\//, '')) + '<span>usuario o contraseña incorrectos</span>'; it._act = function () {}; return; }
-      var out = [a];
-      for (var i = 0; i < accts.length; i++) { if (!(accts[i].host === a.host && accts[i].user === a.user)) { out.push(accts[i]); } }
-      accts = out.slice(0, 20); saveAccts();
-      try { renderSaved(); } catch (e2) {}
-      it.innerHTML = '✓ ' + esc(a.user + ' @ ' + a.host.replace(/^https?:\/\//, '')) + '<span>guardada · OK para entrar</span>';
-      it._act = function () { root._close(); popScreen(); if (curRoot !== $('sLogin')) { openLogin(); } loginWith({ host: a.host, user: a.user, pass: a.pass }); };
-      toast('Cuenta guardada: ' + a.user);
-    }, function (err) { it.innerHTML = '✗ ' + esc(a.user + ' @ ' + a.host.replace(/^https?:\/\//, '')) + '<span>' + esc(err) + '</span>'; it._act = function () {}; });
+    toast('Cuenta guardada: ' + a.user);
+    pgQ.push({ a: a, it: it, lbl: lbl }); pgNext();
   }
-
-  function isLiveUrl(u) { return /\/live\//i.test(u) || (!/\/(movie|series)\//i.test(u) && /\.(m3u8|ts)(\?|$)/i.test(u)); }
-
-  function parseM3U(text, onProg, onDone) {
-    var lines = text.split('\n'), i = 0, n = lines.length, pending = null;
-    var groups = {}, order = [], total = 0;
-    function chunk() {
-      var end = Math.min(i + 2500, n);
-      for (; i < end; i++) {
-        var l = lines[i];
-        if (!l) { continue; }
-        if (l.charCodeAt(0) === 35) { if (l.indexOf('#EXTINF') === 0) { pending = l; } continue; }
-        if (!pending) { continue; }
-        var u = trim(l);
-        if (u.length < 5) { continue; }
-        var gm = /group-title="([^"]*)"/.exec(pending), lm = /tvg-logo="([^"]*)"/.exec(pending), nm = /tvg-name="([^"]*)"/.exec(pending);
-        var g = gm ? trim(gm[1]) : '';
-        var name = (nm && trim(nm[1])) ? trim(nm[1]) : trim(pending.slice(pending.lastIndexOf(',') + 1));
-        pending = null;
-        if (!g) { g = 'Sin grupo'; }
-        if (adultCat(g) || adultItem(name)) { continue; }
-        if (!groups[g]) { groups[g] = []; order.push(g); }
-        groups[g].push({ t: 'url', id: total, name: name, icon: lm ? fixIcon(lm[1]) : '', url: u, live: isLiveUrl(u) });
-        total++;
+  function saveAcctFront(a) {
+    var out = [a];
+    for (var i = 0; i < accts.length; i++) { if (!(accts[i].host === a.host && accts[i].user === a.user)) { out.push(accts[i]); } }
+    accts = out.slice(0, 20); saveAccts();
+    try { renderSaved(); } catch (e) {}
+  }
+  var pgQ = [], pgBusy = false;
+  function pgNext() {
+    if (pgBusy || !pgQ.length) { return; }
+    pgBusy = true;
+    var j = pgQ.shift(), a = j.a, it = j.it, t0 = new Date().getTime(), sp = it.querySelector('span');
+    var tk = setInterval(function () { if (sp) { sp.textContent = 'guardada · comprobando con el servidor... ' + Math.round((new Date().getTime() - t0) / 1000) + ' s'; } }, 1000);
+    function fin(icon, msgTx) { clearInterval(tk); it.innerHTML = icon + ' ' + j.lbl + '<span>' + msgTx + '</span>'; pgBusy = false; pgNext(); }
+    xhrGet(a.host + '/player_api.php?username=' + encodeURIComponent(a.user) + '&password=' + encodeURIComponent(a.pass), 120000, function (t) {
+      var d = null; try { d = JSON.parse(t); } catch (e) {}
+      var ui = d && d.user_info;
+      if (ui && String(ui.auth) === '1') { fin('✓', 'guardada · OK para entrar'); return; }
+      if (ui && String(ui.auth) === '0') {
+        for (var i = accts.length - 1; i >= 0; i--) { if (accts[i].host === a.host && accts[i].user === a.user) { accts.splice(i, 1); } }
+        saveAccts(); try { renderSaved(); } catch (e2) {}
+        it._act = function () {};
+        fin('✗', 'usuario o contraseña incorrectos (no se guardó)'); return;
       }
-      if (i < n) { onProg(Math.floor(i * 100 / n)); setTimeout(chunk, 0); }
-      else { lines = null; onDone({ groups: groups, order: order, total: total }); }
-    }
-    chunk();
+      fin('•', 'guardada · el servidor respondió raro; OK para intentar entrar');
+    }, function (err) {
+      fin('•', 'guardada · el servidor no respondió (' + esc(err) + '); OK para intentar entrar');
+    });
   }
+
 
   function openM3U(l) {
     var c = m3uCache[l.url];
