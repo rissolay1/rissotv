@@ -415,3 +415,8 @@ svg.ic { width: 40px; height: 40px; fill: none; stroke: #fff; stroke-width: 2; s
 #pIco.play:before { content: ''; position: absolute; left: 68px; top: 48px; width: 0; height: 0; border-top: 42px solid transparent; border-bottom: 42px solid transparent; border-left: 66px solid #fff; }
 #pDbg { position: absolute; left: 40px; top: 120px; width: 1500px; padding: 16px 22px; background: rgba(0,0,0,.8); color: #9f9; font-size: 24px; line-height: 36px; white-space: pre; display: none; font-family: monospace; }
 #pPoster { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background-size: cover; background-position: center; display: none; opacity: .45; }
+.dgq { position: absolute; left: 1290px; top: 150px; width: 600px; height: 600px; background: #fff; border-radius: 12px; padding: 20px; box-sizing: border-box; }
+.dgq canvas { width: 560px; height: 560px; }
+.dgt { position: absolute; left: 80px; top: 140px; width: 1170px; height: 780px; font-size: 24px; line-height: 34px; white-space: pre; overflow: hidden; color: #ddd; font-family: monospace; }
+.dgb { position: absolute; left: 80px; top: 950px; }
+.dgb .btn { margin: 0; }

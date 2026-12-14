@@ -1758,6 +1758,33 @@
     setCur(first || root.querySelector('.backbtn'));
   }
 
+  function openDiag() {
+    var root = mkdiv('', '<div class="backbtn fz">&lt; Atr&aacute;s</div><div class="scrtitle">Diagnóstico del reproductor</div>' +
+      '<div class="dgq"><canvas width="560" height="560"></canvas></div><div class="dgt"></div><div class="dgb"></div>');
+    pushScreen(root);
+    backBtn(root);
+    var c = capGet(), tx = root.querySelector('.dgt');
+    function yn(v) { return v === true ? 'si' : (v === false ? 'no' : 'sin probar'); }
+    var lines = ['Version: ' + VERSION, 'Modo: ' + LS.get('rt_vodmode', 'auto') + (c ? ' (usa ' + (c.hls ? 'HLS' : 'directo') + ')' : ''),
+      'Servidor permite saltar (Range): ' + (c ? yn(c.range) + ' [' + c.rangeSt + ']' : 'sin probar'),
+      'Servidor entrega HLS: ' + (c ? yn(c.hls) + ' [' + c.hlsSt + ']' + (c.hlsFail ? ' fallo' : '') + (c.hlsNoDur ? ' sin duracion' : '') : 'sin probar'),
+      'Formato del archivo: ' + (c ? c.ext : '?'), '', 'Ultimos eventos:'].concat(RTLOG.slice(-14));
+    tx.textContent = lines.join('\n');
+    var data = JSON.stringify({ v: VERSION, m: LS.get('rt_vodmode', 'auto'), c: c, l: RTLOG.slice(-30) });
+    if (data.length > 2200) { data = data.slice(0, 2200); }
+    try { drawQR(root.querySelector('canvas'), data); } catch (e) { root.querySelector('.dgq').style.display = 'none'; }
+    var b = mkdiv('btn fz', 'Volver a comprobar el servidor');
+    b._act = function () {
+      var it = null, i;
+      for (i = 0; i < hist.length; i++) { if (hist[i].t === 'movie') { it = hist[i]; break; } }
+      if (!it) { toast('Primero reproduce una película'); return; }
+      toast('Comprobando...', 12000);
+      probeVod(it, function () { toast('Listo'); popScreen(); openDiag(); }, true);
+    };
+    root.querySelector('.dgb').appendChild(b);
+    setCur(b);
+  }
+
   /* ================= AJUSTES ================= */
   /* ---- actualizaciones desde GitHub ---- */
   var UPD_BASE = 'https://raw.githubusercontent.com/rissolay1/rissotv/main/app/';
@@ -1819,6 +1846,9 @@
       ['REPRODUCCIÓN', [
         { l: 'Calidad de video', d: 'Busca automáticamente la versión 4K, FHD o HD del mismo título',
           v: function () { return LS.get('rt_bestq', true) === false ? 'Normal' : 'La mejor'; }, a: function () { LS.set('rt_bestq', LS.get('rt_bestq', true) === false); } },
+        { l: 'Modo de películas y series', d: 'Automático elige el que permite adelantar y retomar sin fallar',
+          v: function () { var m = LS.get('rt_vodmode', 'auto'), c = capGet(); return m === 'hls' ? 'Por partes (HLS)' : (m === 'direct' ? 'Archivo directo' : 'Automático' + (c ? (c.hls ? ' · HLS' : ' · directo') : '')); },
+          a: function () { var m = LS.get('rt_vodmode', 'auto'); LS.set('rt_vodmode', m === 'auto' ? 'hls' : (m === 'hls' ? 'direct' : 'auto')); } },
         { l: 'Formato de canales en vivo', d: 'Si un canal no abre, prueba el otro formato',
           v: function () { return liveFmt === 'm3u8' ? 'HLS (m3u8)' : 'TS'; }, a: function () { liveFmt = (liveFmt === 'm3u8') ? 'ts' : 'm3u8'; LS.set('tl_fmt', liveFmt); } },
         { l: 'Idioma preferido', d: 'Se elige solo al reproducir, si el video lo trae',
@@ -1838,6 +1868,8 @@
       ['APLICACIÓN', [
         { l: 'Buscar actualizaciones', d: 'Descarga la versión nueva desde GitHub',
           v: function () { return 'Buscar'; }, a: function () { checkUpdate(); } },
+        { l: 'Diagnóstico del reproductor', d: 'Datos técnicos y código QR para revisar fallas',
+          v: function () { return 'Ver'; }, a: function () { openDiag(); } },
         { l: 'Versión instalada', d: window.RT_REMOTE ? 'Actualizada desde GitHub' : 'Versión del instalador',
           v: function () { return VERSION; }, a: function () {} }
       ]]
@@ -2018,13 +2050,68 @@
 
   function isLive(it) { return it.t === 'live' || (it.t === 'url' && it.live); }
 
-  function urlFor(it, fmt) {
+  function urlFor(it, fmt, mode) {
     if (it.t === 'url') { return it.url; }
     var base = acct.host + '/';
     var cred = encodeURIComponent(acct.user) + '/' + encodeURIComponent(acct.pass) + '/' + it.id;
     if (it.t === 'live') { return base + 'live/' + cred + '.' + fmt; }
-    if (it.t === 'movie') { return base + 'movie/' + cred + '.' + (it.ext || 'mp4'); }
-    return base + 'series/' + cred + '.' + (it.ext || 'mp4');
+    var ext = (mode || vodMode(it)) === 'hls' ? 'm3u8' : (it.ext || 'mp4');
+    if (it.t === 'movie') { return base + 'movie/' + cred + '.' + ext; }
+    return base + 'series/' + cred + '.' + ext;
+  }
+
+  /* ---- Como reproducir peliculas y series con este proveedor ----
+     La app comprueba una vez por cuenta si el servidor permite saltar dentro del archivo (Range)
+     y si entrega la pelicula por partes (HLS .m3u8). Con HLS la TV puede adelantar y retomar sin fallar. */
+  function capKey() { return 'rt_cap_' + (acct ? acct.host : ''); }
+  function capGet() { return LS.get(capKey(), null); }
+  function vodMode(it) {
+    var m = LS.get('rt_vodmode', 'auto');
+    if (P && P.it === it && P.forceDirect) { return 'direct'; }
+    if (m === 'direct' || m === 'hls') { return m; }
+    var c = capGet();
+    return (c && c.hls) ? 'hls' : 'direct';
+  }
+  function probeVod(it, cb, force) {
+    var c = capGet();
+    if (!force && c && new Date().getTime() - c.at < 7 * 86400000) { cb(c); return; }
+    var res = { range: null, hls: null, ext: it.ext || '', at: new Date().getTime() };
+    function hdrProbe(url, withRange, done) {
+      var x = new XMLHttpRequest(), fin = false, txt = '';
+      function end(st) { if (fin) { return; } fin = true; try { x.abort(); } catch (e) {} done(st, txt); }
+      try {
+        x.open('GET', url, true);
+        if (withRange) { x.setRequestHeader('Range', 'bytes=1048576-1049599'); }
+        x.onreadystatechange = function () {
+          if (x.readyState >= 3) { try { txt = x.responseText ? x.responseText.slice(0, 400) : ''; } catch (e) {} }
+          if (withRange && x.readyState >= 2) { end(x.status); }
+          else if (!withRange && (x.readyState === 4 || (x.readyState === 3 && txt.length > 20))) { end(x.status); }
+        };
+        x.onerror = function () { end(-1); };
+        x.send(null);
+      } catch (e) { end(-1); }
+      setTimeout(function () { end(-2); }, 5000);
+    }
+    rtLog('probe-start ' + (it.ext || ''));
+    hdrProbe(urlFor(it, '', 'direct'), true, function (st) {
+      res.range = st === 206 ? true : (st === 200 ? false : null); res.rangeSt = st;
+      setTimeout(function () {
+        hdrProbe(urlFor(it, '', 'hls'), false, function (st2, t2) {
+          res.hls = (st2 === 200 && /#EXTM3U/.test(t2)); res.hlsSt = st2;
+          rtLog('probe range=' + res.range + '(' + st + ') hls=' + res.hls + '(' + st2 + ')');
+          LS.set(capKey(), res);
+          setTimeout(function () { cb(res); }, 800);
+        });
+      }, 400);
+    });
+  }
+
+  /* registro tecnico del reproductor (para el diagnostico en Ajustes) */
+  var RTLOG = [], rtT0 = new Date().getTime();
+  function rtLog(ev) {
+    var v = V, line = Math.round((new Date().getTime() - rtT0) / 100) / 10 + 's ' + ev;
+    if (v) { line += ' c=' + Math.round(v.currentTime || 0) + ' d=' + (isFinite(v.duration) ? Math.round(v.duration) : 'inf') + ' rs=' + v.readyState; }
+    RTLOG.push(line); if (RTLOG.length > 60) { RTLOG.shift(); }
   }
 
   function posKey(it) { return it.t + ':' + (it.t === 'url' ? it.url : it.id); }
@@ -2053,6 +2140,10 @@
     V = $('pv');
     V.addEventListener('playing', function () { msg(''); spin(false); if (P && !P.preview && $('pIco').className === 'pause') { pIcon(''); } if (V.src !== WT.src) { tracksWatch(); } }, false);
     V.addEventListener('loadstart', function () { if (V.src && V.src !== WT.src) { tracksWatch(); } }, false);
+    ['loadstart', 'loadedmetadata', 'canplay', 'playing', 'seeking', 'seeked', 'stalled', 'ended', 'pause'].forEach(function (n) {
+      V.addEventListener(n, function () { if (P && !P.preview) { rtLog(n); } }, false);
+    });
+    V.addEventListener('error', function () { rtLog('error ' + (V.error ? V.error.code : '?') + ' ' + (V.src.indexOf('.m3u8') > 0 ? 'hls' : 'direct')); }, false);
     V.addEventListener('waiting', function () {
       if (!P || P.preview) { return; }
       msg('Cargando...');
@@ -2070,6 +2161,12 @@
     V.addEventListener('loadedmetadata', function () {
       if (!P) { return; }
       subsApplyPref();
+      if (P.it && !isLive(P.it) && V.src.indexOf('.m3u8') > 0 && !(isFinite(V.duration) && V.duration > 60)) {
+        /* el proveedor entrega HLS sin duracion: no sirve para adelantar, se usa el archivo directo */
+        rtLog('hls-sin-duracion');
+        var c1 = capGet(); if (c1 && LS.get('rt_vodmode', 'auto') === 'auto') { c1.hls = false; c1.hlsNoDur = true; LS.set(capKey(), c1); }
+        P.forceDirect = true; P.reopen = P.resume || P.startAt || 0; startVideo(); return;
+      }
       if (!P.preview && P.resume > 5) { P.pend = P.resume; P.goal = P.resume; P.pendN = 0; }
       if (P.preview && P.startAt) { P.pend = P.startAt; P.goal = P.startAt; P.pendN = 0; P.startAt = 0; }
       P.resume = 0; applyPend(); onTime();
@@ -2231,6 +2328,13 @@
   }
 
   function startVideo() {
+    if (P && !isLive(P.it) && P.it.t !== 'url' && LS.get('rt_vodmode', 'auto') === 'auto' && !capGet() && !P.probing) {
+      /* primera vez con esta cuenta: comprobar como entrega el proveedor los videos */
+      var me = P; P.probing = true;
+      if (!P.preview) { spin(true); posterShow(P.it); }
+      probeVod(P.it, function () { if (P === me) { startVideo(); } });
+      return;
+    }
     var it = P.it, v = vEl();
     if (!P.preview) { histFor(it); }
     P.resume = (P.preview || isLive(it)) ? 0 : (P.reopen || getPos(it)); P.reopen = 0;
@@ -2260,6 +2364,10 @@
     if (!P || !V || !V.getAttribute('src')) { return; }
     if (P.it.t === 'live' && P.fmt === 'm3u8' && !P.triedTs) {
       P.triedTs = true; P.fmt = 'ts'; if (!P.preview) { msg('Probando formato TS...'); } startVideo(); return;
+    }
+    if (!isLive(P.it) && P.it.t !== 'url' && !P.forceDirect && V.src.indexOf('.m3u8') > 0) {
+      var c0 = capGet(); if (c0 && LS.get('rt_vodmode', 'auto') === 'auto') { c0.hls = false; c0.hlsFail = true; LS.set(capKey(), c0); }
+      P.forceDirect = true; P.reopen = P.pend || P.goal || P.lastGood || 0; startVideo(); return;
     }
     if (P.preview) { return; }
     if (!isLive(P.it) && (P.errN || 0) < 3) {
@@ -2427,6 +2535,7 @@
   }
   function doSeek(v, t) {
     if (!P || t == null) { return; }
+    rtLog('seek-req ' + Math.round(t) + (inBuf(v, t) ? ' buf' : ' nobuf'));
     var my = P.seekId = (P.seekId || 0) + 1;
     P.seekAt = new Date().getTime(); P.seekGoal = t; P.pend = 0;
     tipSet(fmtTime(t)); msg('');
@@ -2446,6 +2555,7 @@
   }
   function reopenAt(t) {
     if (!P || P.preview) { return; }
+    rtLog('reopen ' + Math.round(t));
     var my = P.seekId = (P.seekId || 0) + 1;
     P.seekGoal = t; P.seekAt = new Date().getTime(); P.pend = 0;
     tipSet(fmtTime(t)); spin(true); msg('');
