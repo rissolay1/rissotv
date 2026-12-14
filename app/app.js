@@ -2075,7 +2075,13 @@
     }, false);
     V.addEventListener('canplay', function () { applyPend(); }, false);
     V.addEventListener('playing', function () { applyPend(); }, false);
-    V.addEventListener('timeupdate', function () { if (P && P.pend) { applyPend(); } else if (P && P.guard) { guardCheck(); } }, false);
+    var lastTU = -1;
+    V.addEventListener('timeupdate', function () {
+      var c = V.currentTime || 0;
+      if (lastTU >= 0 && c > lastTU + 0.2 && !V.seeking && !(P && P.pend)) { spin(false); posterHide(); }
+      lastTU = c;
+      if (P && P.pend) { applyPend(); } else if (P && P.guard) { guardCheck(); }
+    }, false);
     V.addEventListener('ended', function () {
       if (!P || P.preview) { return; }
       var d = durOf(), recent = new Date().getTime() - (P.seekAt || 0) < 30000;
@@ -2234,7 +2240,6 @@
     try { v.pause(); if (v.getAttribute('src')) { v.removeAttribute('src'); v.load(); } } catch (e0) {}
     P.startAt0 = new Date().getTime();
     var st0 = P.preview ? (P.startAt || 0) : (P.resume || 0), u0 = urlFor(it, P.fmt);
-    if (st0 > 5 && !isLive(it)) { u0 += '#t=' + Math.floor(st0); }
     if (!P.preview && !P.fromPrev) { posterShow(it); }
     try { v.preload = 'auto'; v.src = u0; v.load(); safePlay(v); } catch (e) { msg('No se pudo iniciar la reproduccion'); }
   }
