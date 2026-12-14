@@ -2063,7 +2063,7 @@
         if (Math.abs((V.currentTime || 0) - at) < 1 && !V.paused && at > 5) { reopenAt(at); }
       }, 15000);
     }, false);
-    V.addEventListener('playing', function () { spin(false); if (P) { clearTimeout(P.stallT); } }, false);
+    V.addEventListener('playing', function () { spin(false); if (P) { clearTimeout(P.stallT); P.errN = 0; } }, false);
     V.addEventListener('canplay', function () { if (V.readyState >= 3) { spin(false); } }, false);
     V.addEventListener('error', onVideoError, false);
     V.addEventListener('timeupdate', onTime, false);
@@ -2078,10 +2078,12 @@
     V.addEventListener('timeupdate', function () { if (P && P.pend) { applyPend(); } }, false);
     V.addEventListener('ended', function () {
       if (!P || P.preview) { return; }
-      var d = V.duration, c = V.currentTime || 0, recent = new Date().getTime() - (P.seekAt || 0) < 15000;
-      var real = d && isFinite(d) && d > 120 && c >= d - 40 && !recent;
+      var d = durOf(), recent = new Date().getTime() - (P.seekAt || 0) < 30000;
+      var real = d > 120 && (P.lastGood || 0) >= d - 90 && !recent && !P.pend && P.seekGoal == null;
       if (real && P.it.t === 'episode') { setPos(P.it, 0); nextInList(1); return; }
-      if (!real && P.seekGoal != null) { return; }
+      if (real) { return; }
+      if (P.seekGoal != null) { return; }
+      if (P.pend) { reopenAt(P.pend); return; }
       if (!real && P.lastGood > 0) {
         /* el servidor corto la descarga (pasa al adelantar): se retoma donde ibas */
         reopenAt(P.lastGood);
@@ -2166,7 +2168,7 @@
     if (!P || !P.pend || !V) { return; }
     var c = V.currentTime || 0;
     if (Math.abs(c - P.pend) < 8) {
-      if (!V.paused && V.readyState >= 3) { P.pend = 0; tipSet(''); }
+      if (!V.paused && V.readyState >= 3) { P.pend = 0; P.goal = 0; tipSet(''); spin(false); }
       return;
     }
     if (V.readyState < 1 || P.pendN > 6) { if (P.pendN > 6) { P.pend = 0; tipSet(''); } return; }
@@ -2230,6 +2232,14 @@
       P.triedTs = true; P.fmt = 'ts'; if (!P.preview) { msg('Probando formato TS...'); } startVideo(); return;
     }
     if (P.preview) { return; }
+    if (!isLive(P.it) && (P.errN || 0) < 3) {
+      P.errN = (P.errN || 0) + 1;
+      var at = P.pend || P.goal || P.lastGood || 0;
+      spin(true);
+      setTimeout(function () { if (P && !P.preview) { P.reopen = at; startVideo(); } }, 2500 * P.errN);
+      return;
+    }
+    spin(false);
     msg('No se pudo reproducir. ATRAS: salir.');
     showBar();
   }
@@ -2369,39 +2379,45 @@
     P.seekApplyT = setTimeout(function () { var t = P && P.seekTarget; if (P) { P.seekTarget = null; } doSeek(v, t); }, 650);
   }
 
+  /* ---- Adelantar / retroceder ----
+     Si el punto ya esta descargado se salta directo. Si no, se cierra la conexion actual, se espera a que el
+     proveedor la libere (muchos permiten 1 sola conexion) y se reabre el video directamente en ese minuto.
+     Asi la TV nunca queda "en el final" ni pasa sola al siguiente capitulo. */
+  function inBuf(v, t) {
+    try { for (var i = 0; i < v.buffered.length; i++) { if (t >= v.buffered.start(i) + 1 && t <= v.buffered.end(i) - 3) { return true; } } } catch (e) {}
+    return false;
+  }
   function doSeek(v, t) {
     if (!P || t == null) { return; }
-    var my = P.seekId = (P.seekId || 0) + 1, from = v.currentTime || 0;
-    P.seekAt = new Date().getTime(); P.seekGoal = t;
-    tipSet(fmtTime(t)); spin(true); msg('');
-    P.pend = 0;
+    var my = P.seekId = (P.seekId || 0) + 1;
+    P.seekAt = new Date().getTime(); P.seekGoal = t; P.pend = 0;
+    tipSet(fmtTime(t)); msg('');
+    if (!inBuf(v, t)) { reopenAt(t); return; }
     try { v.currentTime = t; } catch (x) {}
     safePlay(v);
-    /* vigilante: si en 12 s no avanza desde el punto pedido, se reabre el video directamente en ese minuto */
     var checks = 0, last = -1;
     function watch() {
       if (!P || P.seekId !== my || P.preview) { return; }
-      var c = v.currentTime || 0, near = Math.abs(c - t) < 30, moving = last >= 0 && c > last + 0.3;
-      var d0 = durOf();
-      if (!near && (c > t + 60 || (d0 && c >= d0 - 5))) {
-        /* la TV salto al final en vez de al minuto pedido: se intenta con el servicio de video y luego reabriendo */
-        if (checks < 1 && WT.mid) { luna('luna://com.webos.media/seek', { mediaId: WT.mid, position: Math.floor(t * 1000) }); }
-        else if (checks >= 3) { reopenAt(t); return; }
-      }
-      if (near && moving) { P.seekGoal = null; tipSet(''); spin(false); msg(''); onTime(); return; }
+      var c = v.currentTime || 0, near = Math.abs(c - t) < 20, moving = last >= 0 && c > last + 0.2;
+      if (near && moving) { P.seekGoal = null; P.lastGood = c; tipSet(''); spin(false); onTime(); return; }
       last = c; checks++;
-      if (checks >= 12) { reopenAt(t); return; }
-      setTimeout(watch, 1000);
+      if (checks >= 5 || (!near && c > t + 30)) { reopenAt(t); return; }
+      setTimeout(watch, 800);
     }
-    setTimeout(watch, 1000);
+    setTimeout(watch, 800);
   }
   function reopenAt(t) {
     if (!P || P.preview) { return; }
-    P.seekGoal = null; P.seekId = (P.seekId || 0) + 1;
+    var my = P.seekId = (P.seekId || 0) + 1;
+    P.seekGoal = t; P.seekAt = new Date().getTime(); P.pend = 0;
     tipSet(fmtTime(t)); spin(true); msg('');
     setPos(P.it, t);
-    P.reopen = t;
-    startVideo();
+    try { V.pause(); V.removeAttribute('src'); V.load(); } catch (e) {}
+    setTimeout(function () {
+      if (!P || P.seekId !== my || P.preview) { return; }
+      P.reopen = t; P.seekGoal = null; P.lastGood = t; P.goal = t;
+      startVideo();
+    }, 1500);
   }
 
   function togglePause() {
