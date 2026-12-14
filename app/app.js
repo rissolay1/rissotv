@@ -2414,6 +2414,11 @@
     t = Math.max(0, t);
     P.seekBusy = true; P.goalT = t; P.seekAt = new Date().getTime();
     rtLog('goto ' + Math.round(t) + ' ' + (why || '') + (inBuf(v, t) ? ' buf' : ''));
+    var cp = capGet();
+    if (why === 'usuario' && cp && cp.range === false && v.src.indexOf('.m3u8') < 0 && !P.rangeWarned && Math.abs(t - (v.currentTime || 0)) > 120) {
+      P.rangeWarned = true;
+      toast('Tu proveedor no deja saltar directo: la TV descarga hasta ese minuto. Prueba Ajustes, Modo de películas y series: Por partes (HLS)', 7000);
+    }
     if (!P.preview) { spin(true); paintBar(); }
     try { v.currentTime = t; } catch (x) {}
     safePlay(v);
@@ -2486,7 +2491,36 @@
     if (t === 'Cargando...') { spin(true); t = ''; }
     var m = $('pMsg'); m.textContent = t; m.style.display = t ? 'block' : 'none';
   }
-  function spin(on) { var e = $('pSpin'); if (e) { e.style.display = on ? 'block' : 'none'; } }
+  /* carga con porcentaje (0-100 %), calculado con lo que la TV ya descargo desde el punto que pediste */
+  var spinT = null, spinPct = 0;
+  function bufAhead(t) {
+    try { var b = V.buffered; for (var i = 0; i < b.length; i++) { if (t >= b.start(i) - 1 && t <= b.end(i)) { return b.end(i) - t; } } } catch (e) {}
+    return 0;
+  }
+  function spinTick() {
+    if (!V || !P) { return; }
+    var t = (P.seekBusy && P.goalT != null) ? P.goalT : (V.currentTime || 0);
+    var rs = [0, 20, 45, 80, 95][V.readyState] || 0, pb = Math.min(100, bufAhead(t) / 8 * 100);
+    var p = Math.max(spinPct, Math.min(99, Math.max(pb, rs)));
+    if (p === spinPct && spinPct < 90) { p = spinPct + 0.5; }
+    spinPct = p;
+    var e = $('pPct'); if (e) { e.textContent = Math.floor(p) + '%'; }
+  }
+  function spin(on) {
+    var e = $('pSpin'), pe = $('pPct'); if (!e) { return; }
+    if (on) {
+      if (e.style.display !== 'block') { spinPct = 0; if (pe) { pe.textContent = '0%'; } }
+      e.style.display = 'block'; if (pe && P && !P.preview) { pe.style.display = 'block'; }
+      if (!spinT) { spinT = setInterval(spinTick, 200); }
+    } else {
+      if (spinT) { clearInterval(spinT); spinT = null; }
+      if (e.style.display === 'block' && pe && pe.style.display === 'block') {
+        pe.textContent = '100%';
+        setTimeout(function () { if (!spinT) { pe.style.display = 'none'; } }, 300);
+      } else if (pe) { pe.style.display = 'none'; }
+      e.style.display = 'none';
+    }
+  }
   function centerIcon(kind) {
     var e = $('pIco'); if (!e) { return; }
     clearTimeout(e._t);
