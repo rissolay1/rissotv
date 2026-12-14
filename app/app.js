@@ -2068,14 +2068,13 @@
     V.addEventListener('timeupdate', onTime, false);
     V.addEventListener('loadedmetadata', function () {
       if (!P) { return; }
-      if (!P.preview && P.resume > 5 && V.duration && P.resume < V.duration - 15) {
-        try { V.currentTime = P.resume; } catch (e) {}
-        msg('Continuando en ' + fmtTime(P.resume));
-        setTimeout(function () { msg(''); }, 2500);
-      }
-      if (P.preview && P.startAt) { try { V.currentTime = P.startAt; } catch (e2) {} P.startAt = 0; }
-      P.resume = 0; onTime();
+      if (!P.preview && P.resume > 5) { P.pend = P.resume; P.pendN = 0; }
+      if (P.preview && P.startAt) { P.pend = P.startAt; P.pendN = 0; P.startAt = 0; }
+      P.resume = 0; applyPend(); onTime();
     }, false);
+    V.addEventListener('canplay', function () { applyPend(); }, false);
+    V.addEventListener('playing', function () { applyPend(); }, false);
+    V.addEventListener('timeupdate', function () { if (P && P.pend) { applyPend(); } }, false);
     V.addEventListener('ended', function () {
       if (!P || P.preview) { return; }
       var d = V.duration, c = V.currentTime || 0, recent = new Date().getTime() - (P.seekAt || 0) < 15000;
@@ -2161,6 +2160,23 @@
     startVideo();
   }
 
+  /* lleva el video al minuto guardado aunque la TV ignore el primer intento */
+  function applyPend() {
+    if (!P || !P.pend || !V) { return; }
+    var c = V.currentTime || 0;
+    if (Math.abs(c - P.pend) < 8) {
+      if (!V.paused && V.readyState >= 3) { P.pend = 0; tipSet(''); }
+      return;
+    }
+    if (V.readyState < 1 || P.pendN > 6) { if (P.pendN > 6) { P.pend = 0; tipSet(''); } return; }
+    var now = new Date().getTime();
+    if (now - (P.pendT || 0) < 1500) { return; }
+    P.pendT = now; P.pendN++;
+    if (!P.preview) { tipSet('Continuando en ' + fmtTime(P.pend)); }
+    try { V.currentTime = P.pend; } catch (e) {}
+    safePlay(V);
+  }
+
   function goFull() {
     if (!P || !P.preview) { return; }
     clearTimeout(pvT);
@@ -2218,6 +2234,24 @@
 
   function msg(t) { var m = $('pMsg'); m.textContent = t; m.style.display = t ? 'block' : 'none'; }
 
+  function parseDur(d) {
+    if (!d) { return 0; }
+    var p = String(d).split(':'), n = 0;
+    for (var i = 0; i < p.length; i++) { n = n * 60 + (parseInt(p[i], 10) || 0); }
+    return n;
+  }
+  function durOf() {
+    var d = V ? V.duration : 0;
+    if (d && isFinite(d) && d > 60) { return d; }
+    var it = P && P.it, x = it ? (parseDur(it.dur) || (it.ser && parseDur(it.ser.dur))) : 0;
+    return x > 60 ? x : 0;
+  }
+  /* globo con el tiempo, encima de la bolita de la barra */
+  function tipSet(t) {
+    var e = $('pTip'); if (!e) { return; }
+    e.textContent = t || ''; e.style.display = t ? 'block' : 'none';
+  }
+
   function onTime() {
     var v = (P && !P.preview) ? V : null; if (!v) { return; }
     if (P.seekTarget == null && P.seekGoal == null && v.currentTime > 1 && !v.seeking) { P.lastGood = v.currentTime; }
@@ -2226,11 +2260,12 @@
     $('pTime1').style.display = live ? 'none' : 'block';
     $('pTime2').style.display = live ? 'none' : 'block';
     if (live) { return; }
-    var d = v.duration || 0, c = (P.seekTarget != null) ? P.seekTarget : (v.currentTime || 0);
+    var d = durOf(), c = (P.seekTarget != null) ? P.seekTarget : (P.seekGoal != null ? P.seekGoal : (v.currentTime || 0));
     $('pTime1').textContent = fmtTime(c);
-    $('pTime2').textContent = fmtTime(d);
-    var fw = d > 0 ? Math.min(1380, Math.round(1380 * c / d)) : 0;
+    $('pTime2').textContent = d ? fmtTime(d) : '--:--';
+    var fw = d > 0 ? Math.max(0, Math.min(1380, Math.round(1380 * c / d))) : 0;
     $('pFill').style.width = fw + 'px'; $('pKnob').style.left = (fw - 13) + 'px';
+    var tp = $('pTip'); if (tp) { tp.style.left = (340 + fw - 130) + 'px'; }
     var now = new Date().getTime();
     if (P.seekTarget == null && now - P.posT > 15000) { P.posT = now; setPos(P.it, c); }
   }
@@ -2256,6 +2291,7 @@
 
   function stopPlayer() {
     if (!P) { return; }
+    tipSet(''); clearTimeout(P.seekApplyT); P.seekTarget = null; P.seekGoal = null; P.pend = 0;
     closePanel(); if (popOpen) { closePop(); }
     clearTimeout(P.ctlT);
     var ps = P.prevScreen, back = P.fromPrev && P.rectEl && $('app').contains(P.rectEl);
@@ -2279,26 +2315,31 @@
   function seek(dir) {
     var v = (P && !P.preview) ? V : null;
     if (!v || isLive(P.it)) { return; }
-    var steps = [10, 10, 20, 30, 60, 60, 120], now = new Date().getTime();
-    if (now - P.seekT > 900) { P.seekN = 0; }
+    var now = new Date().getTime(), gap = now - (P.seekT || 0), step;
     P.seekT = now;
-    var s = steps[Math.min(P.seekN, steps.length - 1)]; P.seekN++;
-    var d = v.duration, max = (d && isFinite(d)) ? Math.max(0, d - 15) : 1e9;
-    var base = (P.seekTarget != null) ? P.seekTarget : (v.currentTime || 0);
-    P.seekTarget = Math.max(0, Math.min(max, base + dir * s));
-    var diff = Math.round(P.seekTarget - (v.currentTime || 0));
-    msg((diff >= 0 ? '+' : '-') + fmtTime(Math.abs(diff)) + '   →   ' + fmtTime(P.seekTarget));
+    if (gap > 450 || P.seekDir !== dir) { P.holdStart = now; P.seekDir = dir; step = 10; }
+    else {
+      var held = (now - P.holdStart) / 1000, sp = held < 1.2 ? 20 : (held < 3 ? 60 : (held < 6 ? 180 : 420));
+      step = Math.max(2, sp * Math.min(gap, 250) / 1000);
+    }
+    var d = durOf(), cur0 = (P.seekGoal != null) ? P.seekGoal : (v.currentTime || 0);
+    var max = d ? Math.max(0, d - 20) : cur0 + 900;
+    var base = (P.seekTarget != null) ? P.seekTarget : cur0;
+    P.seekTarget = Math.max(0, Math.min(max, base + dir * step));
+    var diff = Math.round(P.seekTarget - cur0);
+    tipSet((diff >= 0 ? '+' : '-') + fmtTime(Math.abs(diff)) + '  ·  ' + fmtTime(P.seekTarget));
+    msg('');
     showBar(); onTime();
-    /* se espera a que dejes de pulsar y se salta una sola vez: carga mucho mas rapido */
     clearTimeout(P.seekApplyT);
-    P.seekApplyT = setTimeout(function () { doSeek(v, P.seekTarget, 0); P.seekTarget = null; }, 700);
+    P.seekApplyT = setTimeout(function () { var t = P && P.seekTarget; if (P) { P.seekTarget = null; } doSeek(v, t); }, 650);
   }
 
   function doSeek(v, t) {
     if (!P || t == null) { return; }
     var my = P.seekId = (P.seekId || 0) + 1, from = v.currentTime || 0;
     P.seekAt = new Date().getTime(); P.seekGoal = t;
-    msg('Cargando ' + fmtTime(t) + '...');
+    tipSet('Cargando ' + fmtTime(t) + '...'); msg('');
+    P.pend = 0;
     try { v.currentTime = t; } catch (x) {}
     safePlay(v);
     /* vigilante: si en 12 s no avanza desde el punto pedido, se reabre el video directamente en ese minuto */
@@ -2306,7 +2347,7 @@
     function watch() {
       if (!P || P.seekId !== my || P.preview) { return; }
       var c = v.currentTime || 0, near = Math.abs(c - t) < 30, moving = last >= 0 && c > last + 0.3;
-      if (near && moving) { P.seekGoal = null; msg(''); return; }
+      if (near && moving) { P.seekGoal = null; tipSet(''); msg(''); onTime(); return; }
       last = c; checks++;
       if (checks >= 12) { reopenAt(t); return; }
       setTimeout(watch, 1000);
@@ -2316,7 +2357,7 @@
   function reopenAt(t) {
     if (!P || P.preview) { return; }
     P.seekGoal = null; P.seekId = (P.seekId || 0) + 1;
-    msg('Reconectando en ' + fmtTime(t) + '...');
+    tipSet('Reconectando en ' + fmtTime(t) + '...'); msg('');
     setPos(P.it, t);
     P.reopen = t;
     startVideo();
