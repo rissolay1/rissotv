@@ -402,3 +402,15 @@ svg.ic { width: 40px; height: 40px; fill: none; stroke: #fff; stroke-width: 2; s
 .setit span { display: none; }
 
 #pTip { position: absolute; top: 34px; left: 210px; width: 260px; text-align: center; font-size: 28px; font-weight: bold; color: #111; background: #f0c040; border-radius: 22px; height: 44px; line-height: 44px; display: none; white-space: nowrap; }
+
+/* animacion de carga y iconos de pausa / reproducir */
+@-webkit-keyframes rtspin { from { -webkit-transform: rotate(0deg); } to { -webkit-transform: rotate(360deg); } }
+@keyframes rtspin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+#pSpin { position: absolute; left: 900px; top: 480px; width: 120px; height: 120px; border-radius: 60px; box-sizing: border-box;
+  border: 10px solid rgba(255,255,255,.18); border-top-color: #f0c040; display: none;
+  -webkit-animation: rtspin .8s linear infinite; animation: rtspin .8s linear infinite; }
+#pIco { position: absolute; left: 870px; top: 450px; width: 180px; height: 180px; border-radius: 90px; background: rgba(0,0,0,.55); display: none; }
+#pIco.pause:before, #pIco.pause:after { content: ''; position: absolute; top: 52px; width: 22px; height: 76px; background: #fff; border-radius: 4px; }
+#pIco.pause:before { left: 60px; } #pIco.pause:after { left: 98px; }
+#pIco.play:before { content: ''; position: absolute; left: 68px; top: 48px; width: 0; height: 0; border-top: 42px solid transparent; border-bottom: 42px solid transparent; border-left: 66px solid #fff; }
+#pDbg { position: absolute; left: 40px; top: 120px; width: 1500px; padding: 16px 22px; background: rgba(0,0,0,.8); color: #9f9; font-size: 24px; line-height: 36px; white-space: pre; display: none; font-family: monospace; }
