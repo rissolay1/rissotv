@@ -2333,6 +2333,7 @@
       onTime(); return;
     }
     if (P.reopenTo) { var rt0 = P.reopenTo; P.reopenTo = 0; P.seekBusy = false; goTo(rt0, 'reabrir'); onTime(); return; }
+    if (!P.preview) { setTimeout(function () { if (P && !P.preview) { buildChips(); } }, 1500); }
     var sp = P.startPos; P.startPos = 0;
     if (sp > 5 && !isLive(P.it)) { goTo(sp, 'resume'); }
     onTime();
@@ -2420,19 +2421,20 @@
   }
   function paintBar() {
     if (!P || isLive(P.it) || P.mode === 'none' && !P.scrub) { return; }
-    var d = durOf(), t = shownTime(), W = 1560;
+    var d = durOf(), t = shownTime(), W = 1440;
     var fw = d > 0 ? Math.max(0, Math.min(W, Math.round(W * t / d))) : 0;
     $('nFill').style.width = fw + 'px';
     $('nKnob').style.left = (fw - 14) + 'px';
     var bw = 0;
     try { var b = V.buffered; for (var i = 0; i < b.length; i++) { if (b.start(i) <= (V.currentTime || 0) + 1) { bw = Math.max(bw, b.end(i)); } } } catch (e) {}
     $('nBuf').style.width = (d > 0 ? Math.min(W, Math.round(W * bw / d)) : 0) + 'px';
-    $('nRemain').textContent = d ? '-' + fmtTime(Math.max(0, d - t)) : fmtTime(t);
+    $('nRemain').textContent = d ? fmtTime(Math.max(0, d - t)) : '';
+    $('nTime1').textContent = fmtTime(t);
     var tip = $('nTip');
     if (P.scrub || P.seekBusy) {
       var diff = Math.round(t - (V.currentTime || 0));
       tip.textContent = fmtTime(t) + (P.scrub && Math.abs(diff) >= 1 ? '   ' + (diff > 0 ? '+' : '-') + fmtTime(Math.abs(diff)) : '');
-      tip.style.left = Math.max(0, Math.min(W - 300, fw - 150)) + 'px';
+      tip.style.left = Math.max(0, Math.min(W - 300, fw - 150)) + 130 + 'px';
       tip.style.display = 'block';
     } else { tip.style.display = 'none'; }
   }
@@ -2618,70 +2620,147 @@
     if (it.t === 'episode' && it.ser) { return { a: it.ser.name, b: 'T' + it.season + ':E' + it.epnum + (it.title ? '  ' + it.title : '') }; }
     return { a: it.name || '', b: '' };
   }
+
+  /* ---- pistas disponibles (para los botones de idioma de abajo) ---- */
+  function trackInfo() {
+    var v = V, at = (v && v.audioTracks && v.audioTracks.length) ? v.audioTracks : null;
+    var tt = (v && v.textTracks && v.textTracks.length) ? v.textTracks : null;
+    var audio = [], cur = 0, i, subsOn = false;
+    if (WT.audio.length) { for (i = 0; i < WT.audio.length; i++) { audio.push(WT.audio[i]); } cur = WT.aSel; }
+    else if (at) { for (i = 0; i < at.length; i++) { audio.push(langName(at[i].language || at[i].label, i, 'a')); if (at[i].enabled) { cur = i; } } }
+    var nSubs = WT.subs.length || (tt ? tt.length : 0);
+    if (WT.subs.length) { subsOn = WT.sSel >= 0; }
+    else if (tt) { for (i = 0; i < tt.length; i++) { if (tt[i].mode === 'showing') { subsOn = true; } } }
+    return { audio: audio, cur: cur, nSubs: nSubs, subsOn: subsOn, at: at, tt: tt };
+  }
+  function chooseAudio(i) {
+    var ti = trackInfo();
+    if (WT.audio.length) { selAudio(i); } else if (ti.at) { setAudioTrack(ti.at, i); }
+  }
+  function chooseSubs(on) {
+    var ti = trackInfo(), q, best = 0, nm;
+    if (!ti.nSubs) { if (on) { toast('Este video no trae subtítulos'); } return; }
+    for (q = 0; q < ti.nSubs; q++) {
+      nm = WT.subs.length ? WT.subs[q] : langName(ti.tt[q].language || ti.tt[q].label, q, 's');
+      if (/espa/i.test(nm)) { best = q; break; }
+    }
+    if (WT.subs.length) { selSub(on ? best : -1); }
+    else if (ti.tt) {
+      for (q = 0; q < ti.tt.length; q++) { ti.tt[q].mode = (on && q === best) ? 'showing' : 'disabled'; }
+      var pp = LS.get('rt_lang', { a: '', s: '' }); pp.s = on ? 'si' : ''; LS.set('rt_lang', pp);
+    }
+  }
+
+  /* ---- arma la interfaz (como el reproductor de Netflix) ---- */
   function buildUi() {
     if (!P) { return; }
     var it = P.it, live = isLive(it), tt = titleOf(it);
     $('nTitle').textContent = tt.a; $('nSub').textContent = tt.b;
     $('nBarRow').style.display = live ? 'none' : 'block';
+    $('nPP').style.display = live ? 'none' : 'block';
     $('nNext').style.display = 'none';
-    var row = $('nBtns'); row.innerHTML = '';
-    var defs = [];
-    if (!live) {
-      defs.push(['b-pp', '', function () { togglePause(); }]);
-      defs.push(['b-rw', '10', function () { goTo(Math.max(0, (V.currentTime || 0) - 10), 'boton'); }]);
-      defs.push(['b-ff', '10', function () { goTo((V.currentTime || 0) + 10, 'boton'); }]);
+    var top = $('nTopBtns'); top.innerHTML = '';
+    function topBtn(cls, label, act) {
+      var b = mkdiv('ntb fz ' + cls, '<i></i>'); b._act = act; b._lbl = label;
+      b._onFocus = function () { $('nTopLbl').textContent = label; };
+      top.appendChild(b);
     }
-    if (!live) { defs.push(['b-rst', 'Desde el inicio', function () { setPos(P.it, 0); goTo(0, 'inicio'); }]); }
-    defs.push(['b-lang', 'Audio y subtítulos', function () { openConfig(); }]);
+    topBtn('t-back', 'VOLVER', function () { stopPlayer(); });
+    if (!live) { topBtn('t-rst', 'DESDE EL INICIO', function () { setPos(P.it, 0); goTo(0, 'inicio'); uiZone('bar'); }); }
     if (it.t === 'episode' && P.list.length > 1) {
-      defs.push(['b-eps', 'Episodios', function () { openEpisodes(); }]);
-      if (P.idx > 0) { defs.push(['b-prev', 'Anterior', function () { nextInList(-1); }]); }
-      if (P.idx + 1 < P.list.length) { defs.push(['b-next', 'Siguiente', function () { nextInList(1); }]); }
+      topBtn('t-eps', 'EPISODIOS', function () { openEpisodes(); });
+      if (P.idx > 0) { topBtn('t-prev', 'EPISODIO ANTERIOR', function () { nextInList(-1); }); }
+      if (P.idx + 1 < P.list.length) { topBtn('t-next', 'SIGUIENTE EPISODIO', function () { nextInList(1); }); }
     }
-    if (!live) { defs.push(['b-q', 'Calidad', function () { openRes(); }]); }
-    if (live) { defs.push(['b-ch', 'Canales', function () { stopPlayer(); }]); }
-    for (var i = 0; i < defs.length; i++) {
-      (function (df) {
-        var lab = df[1] ? '<span>' + esc(df[1]) + '</span>' : '';
-        var b = mkdiv('nbt fz ' + df[0], df[0] === 'b-ff' ? lab + '<i></i>' : '<i></i>' + lab);
-        b._act = df[2]; b._k = df[0];
-        row.appendChild(b);
-      }(defs[i]));
-    }
+    $('nTopLbl').textContent = '';
+    $('nPP')._act = function () { if (P.scrub) { scrubCommit(); } else { togglePause(); } };
+    buildChips();
     paintPP();
   }
-  function paintPP() {
-    var b = $('nBtns') && $('nBtns').querySelector('.b-pp');
-    if (b && V) { b.className = b.className.replace(/ paused/, '') + (V.paused ? ' paused' : ''); }
+  function buildChips() {
+    if (!P) { return; }
+    var row = $('nChips'), keepIdx = -1, i;
+    if (P.zone === 'chips' && cur && row.contains(cur)) { for (i = 0; i < row.childNodes.length; i++) { if (row.childNodes[i] === cur) { keepIdx = i; } } }
+    row.innerHTML = '';
+    var it = P.it, ti = trackInfo();
+    function chip(label, sel, act, cls) {
+      var c = mkdiv('nch fz' + (sel ? ' sel' : '') + (cls ? ' ' + cls : ''), (sel ? '<i class="ok"></i>' : '') + '<span>' + esc(label) + '</span>');
+      c._act = act; row.appendChild(c);
+    }
+    var names = ti.audio.length ? ti.audio : ['Original'], max = Math.min(names.length, 2);
+    for (i = 0; i < max; i++) {
+      (function (k) { chip(names[k], k === ti.cur && !ti.subsOn, function () { chooseAudio(k); chooseSubs(false); setTimeout(buildChips, 300); }); }(i));
+    }
+    if (ti.nSubs) {
+      var orig = 0;
+      for (i = 0; i < names.length; i++) { if (!/espa/i.test(names[i])) { orig = i; break; } }
+      var combos = [orig];
+      for (i = 0; i < names.length && combos.length < 2; i++) { if (i !== orig && /espa/i.test(names[i])) { combos.push(i); } }
+      for (i = 0; i < combos.length; i++) {
+        (function (k) {
+          chip(names[k] + (k === orig && names.length > 1 ? ' [Original]' : '') + ' con subtítulos', k === ti.cur && ti.subsOn,
+            function () { chooseAudio(k); chooseSubs(true); setTimeout(buildChips, 300); });
+        }(combos[i]));
+      }
+    }
+    chip('Otro...', false, function () { openConfig(); });
+    chip('', false, function () { openPlayerSettings(); }, 'c-gear');
+    if (P.zone === 'chips') {
+      var tgt = row.childNodes[keepIdx >= 0 ? Math.min(keepIdx, row.childNodes.length - 1) : 0];
+      scope = row; cur = null; setCur(tgt);
+    }
   }
-  /* mode: 'none' (oculto), 'bar' (barra), 'btns' (botones) */
-  function uiShow(focusBar) {
+  function openPlayerSettings() {
+    var rows = [];
+    if (!isLive(P.it)) {
+      rows.push({ label: 'Calidad', act: function () { closePop(); openRes(); } });
+      rows.push({ label: 'Desde el inicio', act: function () { closePop(); setPos(P.it, 0); goTo(0, 'inicio'); } });
+      rows.push({ label: 'Modo de video', value: LS.get('rt_vodmode', 'auto') === 'hls' ? 'Por partes (HLS)' : (LS.get('rt_vodmode', 'auto') === 'direct' ? 'Archivo directo' : 'Automático'),
+        act: function () { var m = LS.get('rt_vodmode', 'auto'); LS.set('rt_vodmode', m === 'auto' ? 'hls' : (m === 'hls' ? 'direct' : 'auto')); closePop(); toast('Se aplica al abrir el siguiente video'); } });
+    }
+    rows.push({ label: 'Abrir en el reproductor de LG', act: function () { closePop(); openLgPlayer(); } });
+    rows.push({ label: 'Datos técnicos (botón VERDE)', act: function () { closePop(); dbg(!dbgT); } });
+    openPop('Ajustes', rows, 'p');
+  }
+  function paintPP() {
+    var b = $('nPP');
+    if (b && V) { b.className = b.className.replace(/ paused/g, '') + (V.paused ? ' paused' : ''); }
+  }
+
+  /* zonas de foco: 'top' (volver / reiniciar), 'bar' (pausa y barra), 'chips' (idiomas y botones) */
+  function uiZone(z) {
     if (!P || P.preview) { return; }
+    if (cur && cur.classList) { cur.classList.remove('on'); }
+    cur = null;
+    P.zone = z; P.mode = 'shown';
     $('nUi').style.display = 'block';
-    if (P.mode === 'none') { P.mode = 'bar'; }
-    if (focusBar && P.mode !== 'btns') { P.mode = 'bar'; }
-    $('nBarRow').className = (P.mode === 'bar') ? 'on' : '';
+    $('nTopLbl').textContent = '';
+    $('nPP').className = $('nPP').className.replace(/ on/g, '');
+    $('nBarRow').className = '';
+    if (z === 'top') { scope = $('nTopBtns'); setCur($('nTopBtns').firstChild); }
+    else if (z === 'chips') { scope = $('nChips'); setCur($('nChips').firstChild); }
+    else { $('nPP').className += ' on'; $('nBarRow').className = 'on'; }
     paintPP(); paintBar();
     uiAutoHide();
   }
-  function uiFocusBtns() {
-    if (!P) { return; }
-    P.mode = 'btns'; $('nUi').style.display = 'block'; $('nBarRow').className = '';
-    scope = $('nBtns'); cur = null;
-    var first = $('nBtns').querySelector('.b-lang') || $('nBtns').firstChild;
-    setCur(first);
-    uiAutoHide();
+  function uiShow() {
+    if (!P || P.preview) { return; }
+    if (P.mode !== 'shown') { uiZone(isLive(P.it) ? 'chips' : 'bar'); }
+    else { paintPP(); paintBar(); uiAutoHide(); }
   }
+  function uiFocusBtns() { uiZone('chips'); }
   function uiHide() {
     if (!P) { return; }
-    if (P.mode === 'btns' && cur && cur.classList) { cur.classList.remove('on'); }
-    P.mode = 'none'; $('nUi').style.display = 'none';
+    if (cur && cur.classList) { cur.classList.remove('on'); }
+    cur = null;
+    P.mode = 'none'; P.zone = '';
+    $('nUi').style.display = 'none';
   }
   function uiAutoHide() {
     if (!P) { return; }
     clearTimeout(P.uiT);
     P.uiT = setTimeout(function () {
-      if (!P || P.preview || popOpen || P.scrub || P.seekBusy || (V && V.paused)) { return; }
+      if (!P || P.preview || popOpen || P.scrub || P.seekBusy || (V && V.paused)) { uiAutoHide(); return; }
       uiHide();
     }, 5000);
   }
@@ -2692,7 +2771,7 @@
     if (P.seekBusy) { P.seekId++; P.seekBusy = false; P.goalT = null; spin(false); }
     if (v.paused) { P.userPaused = false; safePlay(v); centerIcon('play'); }
     else { P.userPaused = true; v.pause(); centerIcon('pause'); }
-    paintPP(); uiShow(false);
+    paintPP(); uiShow();
   }
 
   function nextInList(d) {
@@ -2831,6 +2910,7 @@
     WT.audio = []; WT.subs = [];
     for (i = 0; i < a.length; i++) { WT.audio.push(langName(a[i].language, i, 'a')); }
     for (i = 0; i < t.length; i++) { WT.subs.push(langName(t[i].language, i, 's')); }
+    if (P && !P.preview && $('nChips')) { setTimeout(buildChips, 50); }
     var pref = LS.get('rt_lang', { a: '', s: '' });
     if (pref.a) { for (i = 0; i < WT.audio.length; i++) { if (WT.audio[i] === pref.a) { if (i !== WT.aSel) { selAudio(i, true); } break; } } }
     if (pref.s) { for (i = 0; i < WT.subs.length; i++) { if (WT.subs[i] === pref.s) { selSub(i, true); break; } } }
@@ -3089,51 +3169,66 @@
       liveFmt = (P.fmt === 'm3u8') ? 'ts' : 'm3u8'; LS.set('tl_fmt', liveFmt);
       P.fmt = liveFmt; P.triedTs = true; startVideo(); return;
     }
+    var z = P.mode === 'shown' ? P.zone : '';
 
-    /* botones abajo */
-    if (P.mode === 'btns') {
-      uiAutoHide();
+    /* interfaz oculta */
+    if (!z) {
+      if (isBack) { stopPlayer(); return; }
+      if (live) {
+        if (k === KEY.UP) { nextInList(-1); return; }
+        if (k === KEY.DOWN) { nextInList(1); return; }
+        if (k === KEY.ENTER) { uiZone('chips'); return; }
+        return;
+      }
+      if (k === KEY.LEFT) { scrub(-1); return; }
+      if (k === KEY.RIGHT) { scrub(1); return; }
+      if (k === KEY.ENTER) {
+        var nc = $('nNext'); if (nc && nc.style.display === 'block') { nextInList(1); return; }
+        togglePause(); return;
+      }
+      if (k === KEY.UP) { uiZone('top'); return; }
+      if (k === KEY.DOWN) { uiZone('chips'); return; }
+      return;
+    }
+    uiAutoHide();
+    if (z === 'top') {
       if (isBack) { uiHide(); return; }
       if (k === KEY.ENTER) { activate(cur); return; }
       if (k === KEY.LEFT) { move('l'); return; }
       if (k === KEY.RIGHT) { move('r'); return; }
-      if (k === KEY.UP) { if (cur && cur.classList) { cur.classList.remove('on'); } cur = null; P.mode = 'bar'; uiShow(true); return; }
+      if (k === KEY.DOWN) { uiZone(live ? 'chips' : 'bar'); return; }
       return;
     }
-
-    if (live) {
-      if (isBack) { if (P.mode !== 'none') { uiHide(); } else { stopPlayer(); } return; }
-      if (k === KEY.UP) { nextInList(-1); return; }
-      if (k === KEY.DOWN || k === KEY.ENTER) { uiFocusBtns(); return; }
+    if (z === 'chips') {
+      if (isBack) { uiHide(); return; }
+      if (k === KEY.ENTER) { activate(cur); return; }
+      if (k === KEY.LEFT) { move('l'); return; }
+      if (k === KEY.RIGHT) { move('r'); return; }
+      if (k === KEY.UP) { uiZone(live ? 'top' : 'bar'); return; }
       return;
     }
-
-    /* pelicula / serie: barra o sin interfaz */
-    if (isBack) {
-      if (P.scrub) { scrubCancel(); return; }
-      if (P.mode !== 'none') { uiHide(); return; }
-      stopPlayer(); return;
-    }
+    /* zona barra */
+    if (isBack) { if (P.scrub) { scrubCancel(); } else { uiHide(); } return; }
     if (k === KEY.LEFT) { scrub(-1); return; }
     if (k === KEY.RIGHT) { scrub(1); return; }
-    if (k === KEY.ENTER) {
-      if (P.scrub) { scrubCommit(); return; }
-      var nc = $('nNext'); if (nc && nc.style.display === 'block' && P.mode === 'none') { nextInList(1); return; }
-      togglePause(); return;
-    }
-    if (k === KEY.DOWN) { uiFocusBtns(); return; }
-    if (k === KEY.UP) { uiShow(true); return; }
+    if (k === KEY.ENTER) { if (P.scrub) { scrubCommit(); } else { togglePause(); } return; }
+    if (k === KEY.UP) { uiZone('top'); return; }
+    if (k === KEY.DOWN) { uiZone('chips'); return; }
   }
 
   function bindPlayerPointer() {
     var pl = $('sPlayer');
     pl.addEventListener('mousemove', function (e) {
-      if (e.clientX !== lastMX || e.clientY !== lastMY) { lastMX = e.clientX; lastMY = e.clientY; lastMoveT = new Date().getTime(); if (P && !P.preview && !popOpen) { uiShow(false); } }
+      if (e.clientX !== lastMX || e.clientY !== lastMY) { lastMX = e.clientX; lastMY = e.clientY; lastMoveT = new Date().getTime(); if (P && !P.preview && !popOpen) { uiShow(); } }
     }, false);
     pl.addEventListener('mouseover', function (e) {
       if (new Date().getTime() - lastMoveT > 250 || new Date().getTime() - lastKeyT < 400) { return; }
       var el = findFz(e.target);
-      if (el && el !== cur && scope && scope.contains(el)) { setCur(el, true); }
+      if (!el || el === cur) { return; }
+      if (popOpen) { if (scope && scope.contains(el)) { setCur(el, true); } return; }
+      if ($('nTopBtns').contains(el) && P && P.zone !== 'top') { uiZone('top'); }
+      if ($('nChips').contains(el) && P && P.zone !== 'chips') { uiZone('chips'); }
+      if (scope && scope.contains(el)) { setCur(el, true); }
     }, false);
     pl.addEventListener('click', function (e) {
       var t = e.target, el = findFz(t);
@@ -3143,15 +3238,14 @@
         return;
       }
       if (!P) { return; }
-      if (el && $('nBtns').contains(el)) { activate(el); return; }
-      if (t.id === 'nBack' || (t.parentNode && t.parentNode.id === 'nBack')) { stopPlayer(); return; }
+      if (el && ($('nTopBtns').contains(el) || $('nChips').contains(el) || el.id === 'nPP')) { activate(el); return; }
       if (t.id === 'nTrack' || t.id === 'nFill' || t.id === 'nBuf' || t.id === 'nKnob') {
         var d = durOf(); if (!d) { return; }
         var r = $('nTrack').getBoundingClientRect(), f = (e.clientX - r.left) / (r.width || 1);
         goTo(Math.max(0, Math.min(1, f)) * d, 'clic'); return;
       }
       if ($('nNext').style.display === 'block' && $('nNext').contains(t)) { nextInList(1); return; }
-      if (isLive(P.it)) { uiShow(false); } else { togglePause(); }
+      if (isLive(P.it)) { uiShow(); } else { togglePause(); }
     }, false);
   }
 

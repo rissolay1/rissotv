@@ -466,3 +466,57 @@ svg.ic { width: 40px; height: 40px; fill: none; stroke: #fff; stroke-width: 2; s
 #pIco, #pSpin, #pPct { z-index: 20; }
 .nbt.b-prev i { display: inline-block; }
 .nbt.b-prev i { width: 0; height: 0; margin: 22px 12px 0 0; border-right: 18px solid currentColor; border-top: 11px solid transparent; border-bottom: 11px solid transparent; }
+
+/* ===== reproductor 2: como Netflix en la TV LG ===== */
+#nTopBtns { position: absolute; left: 150px; top: 70px; white-space: nowrap; }
+.ntb { display: inline-block; width: 76px; height: 76px; border-radius: 38px; margin-right: 34px; position: relative; vertical-align: top; }
+.ntb.on { background: rgba(255,255,255,.95); }
+.ntb i { position: absolute; }
+.ntb.t-back i { left: 18px; top: 36px; width: 40px; height: 4px; background: #fff; }
+.ntb.t-back i:before { content: ''; position: absolute; left: -2px; top: -10px; width: 16px; height: 16px; border-left: 4px solid #fff; border-bottom: 4px solid #fff; -webkit-transform: rotate(45deg); transform: rotate(45deg); }
+.ntb.t-rst i { left: 14px; top: 14px; width: 40px; height: 40px; border: 4px solid #fff; border-radius: 26px; border-top-color: transparent; }
+.ntb.t-rst i { -webkit-transform: rotate(-40deg); transform: rotate(-40deg); }
+.ntb.t-rst i:after { content: ''; position: absolute; left: -9px; top: 2px; width: 0; height: 0; border-top: 14px solid #fff; border-left: 9px solid transparent; border-right: 9px solid transparent; }
+.ntb.on.t-rst i:after { border-top-color: #111; border-left-color: transparent; }
+.ntb.on.t-back i, .ntb.on.t-back i:before { background-color: #111; border-color: #111; }
+.ntb.on.t-back i:before { background: none; }
+.ntb.on.t-rst i { border-color: #111; border-top-color: transparent; }
+#nTopLbl { position: absolute; left: 150px; top: 166px; font-size: 30px; letter-spacing: 1px; color: #fff; text-shadow: 0 1px 6px #000; }
+#nHead { left: auto; right: 120px; top: 76px; width: 1000px; text-align: right; }
+#nTitle { font-size: 40px; font-weight: normal; font-style: italic; }
+#nSub { font-size: 28px; }
+#nPP { position: absolute; left: 150px; top: 860px; width: 110px; height: 110px; border-radius: 55px; background: #fff; }
+#nPP i { position: absolute; left: 36px; top: 33px; width: 38px; height: 44px; border-left: 13px solid #111; border-right: 13px solid #111; box-sizing: border-box; }
+#nPP.paused i { left: 42px; top: 30px; width: 0; height: 0; border-right: 0; border-left: 40px solid #111; border-top: 25px solid transparent; border-bottom: 25px solid transparent; }
+#nPP.on { box-shadow: 0 0 0 6px #f0c040; }
+#nBarRow { left: 300px; top: 880px; width: 1520px; height: 70px; }
+#nTime1 { position: absolute; left: 0; top: 18px; width: 120px; font-size: 30px; }
+#nTrack { left: 130px; top: 36px; width: 1440px; height: 5px; background: rgba(255,255,255,.35); }
+#nBuf, #nFill { height: 5px; }
+#nFill { background: #f0c040; }
+#nKnob { width: 22px; height: 22px; border-radius: 11px; top: -9px; left: -11px; background: #f0c040; }
+#nBarRow.on #nTrack { height: 8px; top: 34px; }
+#nBarRow.on #nBuf, #nBarRow.on #nFill { height: 8px; }
+#nBarRow.on #nKnob { width: 34px; height: 34px; border-radius: 17px; top: -13px; margin-left: -6px; }
+#nRemain { left: auto; right: -70px; top: -20px; width: 160px; text-align: right; font-size: 28px; }
+#nTip { top: -100px; }
+#nChips { position: absolute; left: 300px; top: 985px; white-space: nowrap; }
+.nch { display: inline-block; height: 56px; line-height: 56px; padding: 0 26px; margin-right: 16px; border-radius: 28px; background: rgba(110,110,110,.55); font-size: 26px; font-weight: bold; color: #fff; vertical-align: top; }
+.nch .ok { display: inline-block; width: 10px; height: 20px; border-right: 4px solid currentColor; border-bottom: 4px solid currentColor; -webkit-transform: rotate(45deg); transform: rotate(45deg); margin: 0 18px 0 4px; vertical-align: top; margin-top: 12px; }
+.nch.on { background: #fff; color: #111; }
+.nch.c-gear { width: 56px; padding: 0; text-align: center; position: relative; }
+.nch.c-gear:before { content: ''; position: absolute; left: 13px; top: 13px; width: 30px; height: 30px; border: 5px dotted currentColor; border-radius: 20px; box-sizing: border-box; }
+.nch.c-gear:after { content: ''; position: absolute; left: 19px; top: 19px; width: 18px; height: 18px; border: 4px solid currentColor; border-radius: 12px; box-sizing: border-box; }
+
+.ntb.t-eps i { left: 18px; top: 24px; width: 40px; height: 4px; background: #fff; box-shadow: 0 12px 0 #fff, 0 24px 0 #fff; }
+.ntb.on.t-eps i { background: #111; box-shadow: 0 12px 0 #111, 0 24px 0 #111; }
+.ntb.t-prev i, .ntb.t-next i { left: 22px; top: 22px; width: 32px; height: 32px; }
+.ntb.t-prev i:before, .ntb.t-next i:before { content: ''; position: absolute; top: 0; width: 5px; height: 32px; background: #fff; }
+.ntb.t-prev i:after, .ntb.t-next i:after { content: ''; position: absolute; top: 0; width: 0; height: 0; border-top: 16px solid transparent; border-bottom: 16px solid transparent; }
+.ntb.t-prev i:before { left: 0; }
+.ntb.t-prev i:after { left: 6px; border-right: 24px solid #fff; }
+.ntb.t-next i:before { right: 0; }
+.ntb.t-next i:after { left: 3px; border-left: 24px solid #fff; }
+.ntb.on.t-prev i:before, .ntb.on.t-next i:before { background: #111; }
+.ntb.on.t-prev i:after { border-right-color: #111; }
+.ntb.on.t-next i:after { border-left-color: #111; }
