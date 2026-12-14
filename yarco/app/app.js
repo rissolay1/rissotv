@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.0.1';
+  var VERSION = '1.0.2';
   var KEY = { BACK: 461, ESC: 27, BS: 8, DEL: 46, ENTER: 13, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19, STOP: 413, RW: 412, FF: 417,
     CHUP: 427, CHDN: 428 };
@@ -2864,7 +2864,7 @@
       pxLog(function (pl) {
         if (P !== me || P.failT == null) { return; }
         var c = capGet(), lines = ['v' + VERSION + ' · proxy: ' + PX.why + ' · video por: ' + (isPx() ? 'proxy' : 'directo') + ' · conexiones cuenta: ' + (P.cons || '?') +
-          ' · formato: ' + (c ? c.ext : '?') + ' · range: ' + (c ? c.range + '(' + c.rangeSt + ')' : '?') + ' · hls: ' + (c ? c.hls : '?') + ' · salto: ' + (LS.get(smKey(), '') || 'auto') + (LS.get(nmKey(), false) ? '/sin-mo' : '') + (serIt(P.it) ? ' · serie' : '')];
+          ' · archivo: ' + ((P.it && P.it.ext) || '?') + (WT.info ? ' [TV: ' + WT.info + ']' : '') + ' · range: ' + (c ? c.range + '(' + c.rangeSt + ')' : '?') + ' · hls: ' + (c ? c.hls : '?') + ' · salto: ' + (LS.get(smKey(), '') || 'auto') + (LS.get(nmKey(), false) ? '/sin-mo' : '') + (serIt(P.it) ? ' · serie' : '')];
         lines = lines.concat(RTLOG.slice(-4));
         if (pl.length) { lines.push('-- proveedor:'); lines = lines.concat(pl.slice(-4)); }
         var e = $('pMsgD'); if (!e) { e = document.createElement('div'); e.id = 'pMsgD'; $('pOver').appendChild(e); }
@@ -3240,7 +3240,7 @@
       if (!V || !P) { return; }
       e.textContent = 'v' + VERSION + '   proxy: ' + PX.why + (LS.get('rt_proxy', true) === false ? ' (apagado)' : '') + '   video por: ' + (isPx() ? 'PROXY' : 'directo') +
         '   conexiones cuenta: ' + (P.cons || '?') + '   salto: ' + (LS.get(smKey(), '') || 'auto') + (LS.get(nmKey(), false) ? '/sin-mo' : '') + (serIt(P.it) ? ' (serie)' : '') + '\n' +
-        'formato: ' + (vSrc().indexOf('.m3u8') > 0 ? 'HLS' : (capGet() ? capGet().ext : '?')) + '   duracion: ' + Math.round(durOf()) + '   actual: ' + Math.round(V.currentTime) +
+        'archivo: ' + (vSrc().indexOf('.m3u8') > 0 ? 'HLS' : ((P.it && P.it.ext) || '?')) + (WT.info ? '  [TV: ' + WT.info + ']' : '') + '   duracion: ' + Math.round(durOf()) + '   actual: ' + Math.round(V.currentTime) +
         '   estado: ' + V.readyState + '/' + V.networkState + (V.seeking ? '   buscando' : '') + (V.paused ? '   pausa' : '') +
         '\ncargado: ' + rng(V.buffered) + '   saltable: ' + rng(V.seekable) + '   salto: ' + (P.seekBusy ? Math.round(P.goalT) : 'no') +
         '\n' + RTLOG.slice(-7).join('\n') + (dbgPx.length ? '\n-- proveedor (proxy):\n' + dbgPx.slice(-4).join('\n') : '');
@@ -3316,6 +3316,11 @@
     var si = r.sourceInfo, pi = (si.programInfo && si.programInfo[0]) || si, i;
     var a = pi.audioTrackInfo || pi.audio_track_info || [], t = pi.subtitleTrackInfo || pi.subtitle_track_info || [];
     WT.got = true;
+    /* lo que la TV dice del archivo (formato, video, si deja saltar): sale en el panel VERDE y en el aviso de error */
+    var vt = pi.videoTrackInfo || pi.video_track_info || [], v0 = vt[0] || {};
+    var inf = (si.container || '?') + ' ' + (v0.codec || '?') + (v0.width ? ' ' + v0.width + 'x' + v0.height : '') +
+      (v0.bitrate ? ' ' + Math.round(v0.bitrate / 1000) + 'kbps' : '') + ' saltable:' + (si.seekable === undefined ? '?' : (si.seekable ? 'si' : 'NO'));
+    if (inf !== WT.info) { WT.info = inf; rtLog('tv-info ' + inf); }
     WT.audio = []; WT.subs = [];
     for (i = 0; i < a.length; i++) { WT.audio.push(langName(a[i].language, i, 'a')); }
     for (i = 0; i < t.length; i++) { WT.subs.push(langName(t[i].language, i, 's')); }
