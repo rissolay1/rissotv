@@ -2068,6 +2068,7 @@
   function vodMode(it) {
     var m = LS.get('rt_vodmode', 'auto');
     if (P && P.it === it && P.forceDirect) { return 'direct'; }
+    if (P && P.it === it && P.forceHls) { return 'hls'; }
     if (m === 'direct' || m === 'hls') { return m; }
     var c = capGet();
     return (c && c.hls) ? 'hls' : 'direct';
@@ -2149,13 +2150,13 @@
     ['loadstart', 'loadedmetadata', 'canplay', 'playing', 'seeking', 'seeked', 'stalled', 'ended', 'pause', 'waiting'].forEach(function (n) {
       V.addEventListener(n, function () { if (P && !P.preview) { rtLog(n); } }, false);
     });
-    V.addEventListener('loadstart', function () { if (V.src && V.src !== WT.src) { tracksWatch(); } }, false);
+    V.addEventListener('loadstart', function () { if (vSrc() && vSrc() !== WT.src) { tracksWatch(); } }, false);
     V.addEventListener('loadedmetadata', onMeta, false);
     V.addEventListener('playing', function () {
       spin(false); posterHide();
       if (!P) { return; }
       P.errN = 0; clearTimeout(P.stallT);
-      if (V.src !== WT.src) { tracksWatch(); }
+      if (vSrc() !== WT.src) { tracksWatch(); }
       if (!P.preview && !V.paused) { P.userPaused = false; if ($('pIco').className === 'pause') { centerIcon(''); } }
     }, false);
     V.addEventListener('pause', function () { if (P && !P.preview && P.userPaused) { centerIcon('pause'); uiShow(true); } }, false);
@@ -2174,6 +2175,37 @@
     V.addEventListener('ended', onEnded, false);
     V.addEventListener('click', function () { if (P && P.preview) { goFull(); } }, false);
     return V;
+  }
+
+  /* URL que se esta reproduciendo (con <source> el atributo src queda vacio) */
+  function vSrc() { return (P && P.srcUrl) || (V && (V.currentSrc || V.src)) || ''; }
+  function mimeOf(u) {
+    var e = ((/\.([a-z0-9]{2,4})(\?|#|$)/i.exec(u) || [])[1] || '').toLowerCase();
+    return { mp4: 'video/mp4', m4v: 'video/mp4', mkv: 'video/x-matroska', avi: 'video/x-msvideo', ts: 'video/mp2t', m3u8: 'application/vnd.apple.mpegurl', webm: 'video/webm', mov: 'video/quicktime' }[e] || 'video/mp4';
+  }
+  /* Abre el video. Si hay que empezar en un minuto, se le pasa a la TV de entrada (mediaOption de webOS):
+     asi descarga desde ese punto y no desde el inicio. Si la TV no lo acepta, se usa el salto normal. */
+  function setSrc(url, startSec) {
+    var v = vEl();
+    try { v.pause(); } catch (e0) {}
+    while (v.firstChild) { v.removeChild(v.firstChild); }
+    if (v.getAttribute('src')) { v.removeAttribute('src'); try { v.load(); } catch (e1) {} }
+    P.srcUrl = url; P.moStart = 0;
+    v.preload = 'auto';
+    if (startSec > 5 && typeof PalmServiceBridge !== 'undefined' && !LS.get('rt_nomo', false)) {
+      var mo = { option: { transmission: { playTime: { start: Math.floor(startSec * 1000) } } } };
+      var so = document.createElement('source');
+      so.setAttribute('src', url);
+      so.setAttribute('type', mimeOf(url) + ';mediaOption=' + escape(JSON.stringify(mo)));
+      so.addEventListener('error', function () { if (P && P.moStart) { rtLog('mediaOption-rechazado'); LS.set('rt_nomo', true); var t = P.moStart; setSrc(url, 0); P.startPos = t; } }, false);
+      v.appendChild(so);
+      P.moStart = startSec;
+      rtLog('abrir en ' + Math.round(startSec) + ' (nativo)');
+    } else {
+      v.src = url;
+    }
+    try { v.load(); } catch (e2) {}
+    safePlay(v);
   }
 
   /* ---------- vista previa ---------- */
@@ -2275,8 +2307,8 @@
     v.style.display = 'block';
     applyRect();
     if (!P.preview) { buildUi(); spin(true); if (!P.fromPrev) { posterShow(it); } }
-    try { v.pause(); if (v.getAttribute('src')) { v.removeAttribute('src'); v.load(); } } catch (e0) {}
-    try { v.preload = 'auto'; v.src = urlFor(it, P.fmt); v.load(); safePlay(v); } catch (e) { msg('No se pudo iniciar la reproduccion'); }
+    var sp0 = (!isLive(it) && P.startPos > 5) ? P.startPos : 0;
+    try { setSrc(urlFor(it, P.fmt), sp0); if (sp0 && P.moStart) { P.startPos = 0; P.goalT = sp0; } } catch (e) { msg('No se pudo iniciar la reproduccion'); }
   }
 
   function onMeta() {
@@ -2284,12 +2316,23 @@
     subsApplyPref();
     var d = V.duration;
     if (d && isFinite(d) && d > 60) { P.it._dur = d; }
-    if (P.it && !isLive(P.it) && V.src.indexOf('.m3u8') > 0 && !(isFinite(d) && d > 60)) {
+    if (P.it && !isLive(P.it) && vSrc().indexOf('.m3u8') > 0 && !(isFinite(d) && d > 60)) {
       /* HLS sin duracion no sirve para adelantar: se usa el archivo directo */
       rtLog('hls-sin-duracion');
       var c1 = capGet(); if (c1 && LS.get('rt_vodmode', 'auto') === 'auto') { c1.hls = false; c1.hlsNoDur = true; LS.set(capKey(), c1); }
       P.forceDirect = true; startVideo(); return;
     }
+    if (P.moStart) {
+      var ms = P.moStart; P.moStart = 0;
+      var me2 = P;
+      setTimeout(function () {
+        if (P !== me2) { return; }
+        if (Math.abs((V.currentTime || 0) - ms) > 30) { rtLog('nativo-no-llego ' + Math.round(V.currentTime || 0)); P.seekBusy = false; goTo(ms, 'reabrir'); }
+        else { rtLog('nativo-ok'); P.seekBusy = false; P.goalT = null; P.lastGood = ms; }
+      }, 1500);
+      onTime(); return;
+    }
+    if (P.reopenTo) { var rt0 = P.reopenTo; P.reopenTo = 0; P.seekBusy = false; goTo(rt0, 'reabrir'); onTime(); return; }
     var sp = P.startPos; P.startPos = 0;
     if (sp > 5 && !isLive(P.it)) { goTo(sp, 'resume'); }
     onTime();
@@ -2302,15 +2345,17 @@
     if (!v) { return; }
     try { if (P && !P.preview && !isLive(P.it) && v.currentTime > 5 && !P.seekBusy) { setPos(P.it, v.currentTime); } } catch (e) {}
     tracksReset();
-    try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e2) {}
+    try { v.pause(); while (v.firstChild) { v.removeChild(v.firstChild); } v.removeAttribute('src'); v.load(); } catch (e2) {}
+    if (P) { P.srcUrl = ''; }
     v.style.display = 'none';
   }
 
   function onVideoError() {
-    if (!P || !V || !V.getAttribute('src')) { return; }
+    if (!P || !V || !vSrc()) { return; }
     rtLog('error ' + (V.error ? V.error.code : '?'));
     if (P.it.t === 'live' && P.fmt === 'm3u8' && !P.triedTs) { P.triedTs = true; P.fmt = 'ts'; startVideo(); return; }
-    if (!isLive(P.it) && P.it.t !== 'url' && !P.forceDirect && V.src.indexOf('.m3u8') > 0) {
+    if (P.forceHls && vSrc().indexOf('.m3u8') > 0) { P.forceHls = false; P.forceDirect = true; reopenAt(P.goalT || P.lastGood || 0, 'direct'); return; }
+    if (!isLive(P.it) && P.it.t !== 'url' && !P.forceDirect && vSrc().indexOf('.m3u8') > 0) {
       var c0 = capGet(); if (c0 && LS.get('rt_vodmode', 'auto') === 'auto') { c0.hls = false; c0.hlsFail = true; LS.set(capKey(), c0); }
       P.forceDirect = true; P.startPos = P.lastGood || 0; startVideo(); return;
     }
@@ -2417,18 +2462,23 @@
     P.seekBusy = true; P.goalT = t; P.seekAt = new Date().getTime();
     var cp = capGet();
     rtLog('goto ' + Math.round(t) + ' ' + (why || '') + (inBuf(v, t) ? ' buf' : ''));
-    if (why === 'usuario' && cp && cp.range === false && v.src.indexOf('.m3u8') < 0 && !P.rangeWarned && Math.abs(t - (v.currentTime || 0)) > 120) {
+    if (why === 'usuario' && cp && cp.range === false && vSrc().indexOf('.m3u8') < 0 && !P.rangeWarned && Math.abs(t - (v.currentTime || 0)) > 120) {
       P.rangeWarned = true;
       toast('Tu proveedor no deja saltar directo: la TV descarga hasta ese minuto. Prueba Ajustes, Modo de películas y series: Por partes (HLS)', 7000);
     }
     P.userPaused = false;
     if (!P.preview) { spin(true); centerIcon(''); paintBar(); }
+    var far = !inBuf(v, t) && Math.abs(t - (v.currentTime || 0)) > 90 && !isLive(P.it) && P.it.t !== 'url';
+    if (far && !P.preview && why !== 'reabrir') {
+      if (cp && cp.hls && vSrc().indexOf('.m3u8') < 0 && !P.forceDirect) { rtLog('largo->hls'); reopenAt(t, 'hls'); return; }
+      if (cp && cp.range === false && vSrc().indexOf('.m3u8') < 0) { rtLog('largo-sin-range'); P.waitTo = t; }
+    }
     try { v.currentTime = t; } catch (x) {}
     if (v.paused) { safePlay(v); }
-    var t0 = new Date().getTime(), kicked = false, last = -1, okN = 0;
+    var t0 = new Date().getTime(), kicked = false, reopened = (why === 'reabrir'), last = -1, okN = 0;
     function done(ok) {
       if (!P || P.seekId !== my) { return; }
-      P.seekBusy = false; P.goalT = null; spin(false);
+      P.seekBusy = false; P.goalT = null; P.waitTo = 0; spin(false);
       if (ok) { P.lastGood = v.currentTime || t; setPos(P.it, P.lastGood); }
       rtLog('goto-' + (ok ? 'ok' : 'sin-respuesta') + (kicked ? ' con-pausa' : ''));
       paintBar(); uiAutoHide();
@@ -2440,6 +2490,15 @@
       else { okN = 0; }
       last = c;
       var el = new Date().getTime() - t0;
+      if (P.waitTo) {
+        /* el proveedor no deja saltar: la TV descarga hasta ese punto; se muestra el avance y no se toca nada */
+        if (el > 300000) { P.waitTo = 0; done(false); return; }
+        setTimeout(check, 500); return;
+      }
+      if (far && !reopened && !kicked && el > 4000 && !P.preview) {
+        /* salto largo trabado: cerrar la conexion, esperar a que el proveedor la libere y abrir en ese minuto */
+        reopened = true; rtLog('largo->reabrir'); reopenAt(t, 'direct'); return;
+      }
       if (!kicked && el > 3000) {
         kicked = true; rtLog('pausa-5s');
         try { v.pause(); } catch (e) {}
@@ -2454,6 +2513,21 @@
       setTimeout(check, 400);
     }
     setTimeout(check, 400);
+  }
+
+  function reopenAt(t, mode) {
+    if (!P || P.preview) { return; }
+    var my = ++P.seekId, me = P;
+    P.seekBusy = true; P.goalT = t; P.seekAt = new Date().getTime();
+    spin(true); paintBar();
+    try { setPos(P.it, t); } catch (e0) {}
+    try { V.pause(); while (V.firstChild) { V.removeChild(V.firstChild); } V.removeAttribute('src'); V.load(); } catch (e) {}
+    setTimeout(function () {
+      if (P !== me || P.seekId !== my) { return; }
+      if (mode === 'hls') { P.forceHls = true; } else { P.forceHls = false; }
+      P.reopenTo = t;
+      try { setSrc(urlFor(P.it, P.fmt), t); if (P.moStart) { P.reopenTo = 0; P.seekBusy = true; P.goalT = t; } } catch (e2) {}
+    }, 2500);
   }
 
   /* elegir el minuto con las flechas (el video sigue mientras eliges) */
@@ -2497,6 +2571,12 @@
     if (!V || !P) { return; }
     var t = (P.seekBusy && P.goalT != null) ? P.goalT : (V.currentTime || 0);
     var rs = [0, 20, 45, 80, 95][V.readyState] || 0, pb = Math.min(100, bufAhead(t) / 8 * 100);
+    if (P.waitTo) {
+      var be = 0; try { var bb = V.buffered; for (var q = 0; q < bb.length; q++) { be = Math.max(be, bb.end(q)); } } catch (eb) {}
+      spinPct = Math.min(99, Math.max(0, be / P.waitTo * 100));
+      var pe0 = $('pPct'); if (pe0) { pe0.textContent = Math.floor(spinPct) + '%'; }
+      return;
+    }
     var p = Math.max(spinPct, Math.min(99, Math.max(pb, rs)));
     if (p === spinPct && spinPct < 90) { p = spinPct + 0.5; }
     spinPct = p;
@@ -2551,10 +2631,12 @@
       defs.push(['b-rw', '10', function () { goTo(Math.max(0, (V.currentTime || 0) - 10), 'boton'); }]);
       defs.push(['b-ff', '10', function () { goTo((V.currentTime || 0) + 10, 'boton'); }]);
     }
+    if (!live) { defs.push(['b-rst', 'Desde el inicio', function () { setPos(P.it, 0); goTo(0, 'inicio'); }]); }
     defs.push(['b-lang', 'Audio y subtítulos', function () { openConfig(); }]);
     if (it.t === 'episode' && P.list.length > 1) {
       defs.push(['b-eps', 'Episodios', function () { openEpisodes(); }]);
-      if (P.idx + 1 < P.list.length) { defs.push(['b-next', 'Siguiente episodio', function () { nextInList(1); }]); }
+      if (P.idx > 0) { defs.push(['b-prev', 'Anterior', function () { nextInList(-1); }]); }
+      if (P.idx + 1 < P.list.length) { defs.push(['b-next', 'Siguiente', function () { nextInList(1); }]); }
     }
     if (!live) { defs.push(['b-q', 'Calidad', function () { openRes(); }]); }
     if (live) { defs.push(['b-ch', 'Canales', function () { stopPlayer(); }]); }
@@ -2618,7 +2700,7 @@
     if (n < 0 || n >= P.list.length) { return; }
     if (popOpen) { closePop(); }
     try { if (!isLive(P.it) && V.currentTime > 5) { setPos(P.it, V.currentTime); } } catch (e) {}
-    P.idx = n; P.it = P.list[n]; P.triedTs = false; P.fmt = liveFmt; P.forceDirect = false;
+    P.idx = n; P.it = P.list[n]; P.triedTs = false; P.fmt = liveFmt; P.forceDirect = false; P.forceHls = false;
     P.startPos = isLive(P.it) ? 0 : getPos(P.it); P.lastGood = 0; P.seekBusy = false; P.scrub = null; P.it._dur = P.it._dur || 0;
     startVideo();
     uiShow(true);
@@ -2673,7 +2755,7 @@
     function rng(r) { var o = []; try { for (var i = 0; i < r.length && i < 3; i++) { o.push(Math.round(r.start(i)) + '-' + Math.round(r.end(i))); } } catch (x) {} return o.join(' ') || '-'; }
     function up() {
       if (!V || !P) { return; }
-      e.textContent = 'formato: ' + (V.src.indexOf('.m3u8') > 0 ? 'HLS' : 'directo') + '   duracion: ' + Math.round(durOf()) + '   actual: ' + Math.round(V.currentTime) +
+      e.textContent = 'formato: ' + (vSrc().indexOf('.m3u8') > 0 ? 'HLS' : 'directo') + '   duracion: ' + Math.round(durOf()) + '   actual: ' + Math.round(V.currentTime) +
         '   estado: ' + V.readyState + '/' + V.networkState + (V.seeking ? '   buscando' : '') + (V.paused ? '   pausa' : '') +
         '\ncargado: ' + rng(V.buffered) + '   saltable: ' + rng(V.seekable) + '   salto: ' + (P.seekBusy ? Math.round(P.goalT) : 'no') +
         '\n' + RTLOG.slice(-4).join('\n');
@@ -2727,7 +2809,7 @@
   }
   function tracksWatch() {
     tracksReset();
-    WT.src = V ? V.src : '';
+    WT.src = vSrc();
     var tries = 0;
     WT.poll = setInterval(function () {
       tries++;
