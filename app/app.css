@@ -269,7 +269,7 @@ svg.ic { width: 40px; height: 40px; fill: none; stroke: #fff; stroke-width: 2; s
 #tvInfo .tc { left: 6px; top: 650px; width: 990px; font-size: 26px; }
 #tvInfo .te { left: 6px; top: 690px; width: 990px; font-size: 28px; line-height: 38px; }
 #tvList { height: 860px; }
-#tvBtns { top: 850px; }
+#tvBtns { top: 830px; }
 
 /* ficha: caratula de fondo, botones, vista previa */
 .dbg { opacity: .95; }

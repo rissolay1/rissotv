@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '0.9.16';
+  var VERSION = '0.9.17';
   var KEY = { BACK: 461, ESC: 27, BS: 8, DEL: 46, ENTER: 13, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19, STOP: 413, RW: 412, FF: 417,
     CHUP: 427, CHDN: 428 };
@@ -351,7 +351,7 @@
       if (p.classList) {
         if (p.classList.contains('sv')) { adjV(p, el); }
         if (p.classList.contains('sh')) { adjH(p, el); }
-        if (p.classList.contains('tsv')) { adjTV(p, el); }
+        if (p.classList.contains('tsv') && !(p.id === 'content' && loadedSec === 'tv')) { adjTV(p, el); }
       }
       p = p.parentNode;
     }
