@@ -1,1 +1,1 @@
-{"version":"0.9.5","notas":"Adelantar como Netflix: reabre el video en ese minuto; reinicio siempre funciona; iconos nuevos"}
+{"version":"0.9.6","notas":"Conexión optimizada (proxy en la TV) para adelantar sin congelarse; nunca vuelve a 0:00 al saltar"}

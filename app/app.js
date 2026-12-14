@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.RT_VERSION || '0.7.2';
+  var VERSION = window.RT_VERSION || '0.9.6';
   var KEY = { BACK: 461, ESC: 27, BS: 8, DEL: 46, ENTER: 13, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19, STOP: 413, RW: 412, FF: 417,
     CHUP: 427, CHDN: 428 };
@@ -1768,8 +1768,11 @@
     var lines = ['Version: ' + VERSION, 'Modo: ' + LS.get('rt_vodmode', 'auto') + (c ? ' (usa ' + (c.hls ? 'HLS' : 'directo') + ')' : ''),
       'Servidor permite saltar (Range): ' + (c ? yn(c.range) + ' [' + c.rangeSt + ']' : 'sin probar'),
       'Servidor entrega HLS: ' + (c ? yn(c.hls) + ' [' + c.hlsSt + ']' + (c.hlsFail ? ' fallo' : '') + (c.hlsNoDur ? ' sin duracion' : '') : 'sin probar'),
-      'Formato del archivo: ' + (c ? c.ext : '?'), '', 'Ultimos eventos:'].concat(RTLOG.slice(-14));
+      'Formato del archivo: ' + (c ? c.ext : '?'), 'Proxy: ' + PX.why + (LS.get('rt_proxy', true) === false ? ' (apagado en ajustes)' : '') +
+      '   Forma de salto: ' + (LS.get('rt_seekmode', '') || 'auto') + (LS.get('rt_nomo', false) ? ' (sin mediaOption)' : ''),
+      '', 'App:'].concat(RTLOG.slice(-12));
     tx.textContent = lines.join('\n');
+    pxLog(function (pl) { if (pl.length) { tx.textContent = lines.concat(['', 'Proveedor (proxy):']).concat(pl.slice(-10)).join('\n'); } });
     var data = JSON.stringify({ v: VERSION, m: LS.get('rt_vodmode', 'auto'), c: c, l: RTLOG.slice(-30) });
     if (data.length > 2200) { data = data.slice(0, 2200); }
     try { drawQR(root.querySelector('canvas'), data); } catch (e) { root.querySelector('.dgq').style.display = 'none'; }
@@ -1849,6 +1852,9 @@
         { l: 'Modo de películas y series', d: 'Automático elige el que permite adelantar y retomar sin fallar',
           v: function () { var m = LS.get('rt_vodmode', 'auto'), c = capGet(); return m === 'hls' ? 'Por partes (HLS)' : (m === 'direct' ? 'Archivo directo' : 'Automático' + (c ? (c.hls ? ' · HLS' : ' · directo') : '')); },
           a: function () { var m = LS.get('rt_vodmode', 'auto'); LS.set('rt_vodmode', m === 'auto' ? 'hls' : (m === 'hls' ? 'direct' : 'auto')); } },
+        { l: 'Conexión optimizada', d: 'Proxy dentro de la TV: una sola conexión con el proveedor al adelantar',
+          v: function () { return LS.get('rt_proxy', true) === false ? 'Desactivada' : (PX.ok ? 'Activada' : 'No disponible'); },
+          a: function () { LS.set('rt_proxy', LS.get('rt_proxy', true) === false); if (!PX.ok) { toast('Proxy: ' + PX.why, 5000); } } },
         { l: 'Formato de canales en vivo', d: 'Si un canal no abre, prueba el otro formato',
           v: function () { return liveFmt === 'm3u8' ? 'HLS (m3u8)' : 'TS'; }, a: function () { liveFmt = (liveFmt === 'm3u8') ? 'ts' : 'm3u8'; LS.set('tl_fmt', liveFmt); } },
         { l: 'Idioma preferido', d: 'Se elige solo al reproducir, si el video lo trae',
@@ -2050,7 +2056,45 @@
 
   function isLive(it) { return it.t === 'live' || (it.t === 'url' && it.live); }
 
-  function urlFor(it, fmt, mode) {
+  /* proxy de video dentro de la TV (servicio de RissoTv). Solo para peliculas y series en archivo, no HLS ni en vivo */
+  var PX = { port: 0, ok: false, br: null, why: 'sin probar' };
+  function pxStart() {
+    if (window.RT_PX_TEST) { PX.port = window.RT_PX_TEST; pxPing(); return; }
+    if (typeof PalmServiceBridge === 'undefined') { PX.why = 'no es una TV'; return; }
+    PX.br = luna('luna://com.tvlite.iptv.service/proxy', { subscribe: true }, function (r) {
+      if (r && r.returnValue && r.port) { PX.port = r.port; pxPing(); }
+      else if (!PX.ok) { PX.why = (r && r.errorText) ? r.errorText : 'el instalador no trae el proxy (instala la version nueva)'; }
+    });
+  }
+  function pxPing() {
+    var x = new XMLHttpRequest(), fin = false;
+    function end(ok) { if (fin) { return; } fin = true; PX.ok = ok; PX.why = ok ? 'activo' : 'no responde'; rtLog('proxy ' + PX.why); }
+    try {
+      x.open('GET', 'http://127.0.0.1:' + PX.port + '/ping', true);
+      x.onreadystatechange = function () { if (x.readyState === 4) { end(x.status === 200); } };
+      x.onerror = function () { end(false); };
+      x.send(null);
+    } catch (e) { end(false); }
+    setTimeout(function () { end(false); }, 3000);
+  }
+  function pxOn() { return PX.ok && LS.get('rt_proxy', true) !== false; }
+  function isPx() { return !!PX.port && vSrc().indexOf('127.0.0.1:' + PX.port + '/v?') >= 0; }
+  function pxWrap(u) {
+    if (!pxOn() || !u || /\.m3u8(\?|$)/i.test(u) || u.indexOf('127.0.0.1:' + PX.port + '/v?') >= 0) { return u; }
+    return 'http://127.0.0.1:' + PX.port + '/v?u=' + encodeURIComponent(u);
+  }
+  function pxLog(cb) {
+    if (!PX.port) { cb([]); return; }
+    var x = new XMLHttpRequest(), fin = false;
+    function end(t) { if (fin) { return; } fin = true; cb(t ? t.split('\n') : []); }
+    try { x.open('GET', 'http://127.0.0.1:' + PX.port + '/log', true); x.onreadystatechange = function () { if (x.readyState === 4) { end(x.status === 200 ? x.responseText : ''); } }; x.onerror = function () { end(''); }; x.send(null); } catch (e) { end(''); }
+    setTimeout(function () { end(''); }, 2500);
+  }
+  function urlFor(it, fmt, mode, direct) {
+    var u = urlFor0(it, fmt, mode);
+    return (direct || isLive(it)) ? u : pxWrap(u);
+  }
+  function urlFor0(it, fmt, mode) {
     if (it.t === 'url') { return it.url; }
     var base = acct.host + '/';
     var cred = encodeURIComponent(acct.user) + '/' + encodeURIComponent(acct.pass) + '/' + it.id;
@@ -2094,10 +2138,10 @@
       setTimeout(function () { end(-2); }, 5000);
     }
     rtLog('probe-start ' + (it.ext || ''));
-    hdrProbe(urlFor(it, '', 'direct'), true, function (st) {
+    hdrProbe(urlFor(it, '', 'direct', true), true, function (st) {
       res.range = st === 206 ? true : (st === 200 ? false : null); res.rangeSt = st;
       setTimeout(function () {
-        hdrProbe(urlFor(it, '', 'hls'), false, function (st2, t2) {
+        hdrProbe(urlFor(it, '', 'hls', true), false, function (st2, t2) {
           res.hls = (st2 === 200 && /#EXTM3U/.test(t2)); res.hlsSt = st2;
           rtLog('probe range=' + res.range + '(' + st + ') hls=' + res.hls + '(' + st2 + ')');
           LS.set(capKey(), res);
@@ -2153,6 +2197,7 @@
     V.addEventListener('loadstart', function () { if (vSrc() && vSrc() !== WT.src) { tracksWatch(); } }, false);
     V.addEventListener('loadedmetadata', onMeta, false);
     V.addEventListener('playing', function () {
+      if (P && P.opening) { return; }
       spin(false); posterHide();
       if (!P) { return; }
       P.errN = 0; clearTimeout(P.stallT);
@@ -2323,7 +2368,7 @@
     P.startPos = 0;
     try {
       if (sp0) { openAt(sp0, 'retomar', 0, true); }
-      else { P.seekId++; P.opening = null; P.seekBusy = false; P.goalT = null; setSrc(urlFor(it, P.fmt)); }
+      else { P.seekId++; P.opening = null; P.seekBusy = false; P.goalT = null; try { v.muted = false; } catch (em) {} setSrc(urlFor(it, P.fmt)); }
     } catch (e) { msg('No se pudo iniciar la reproduccion'); }
   }
 
@@ -2361,6 +2406,8 @@
     tracksReset();
     if (P) { P.seekId++; P.opening = null; P.seekBusy = false; P.failT = null; clearTimeout(P.stallT); }
     try { v.pause(); while (v.firstChild) { v.removeChild(v.firstChild); } v.removeAttribute('src'); v.load(); } catch (e2) {}
+    try { v.muted = false; } catch (e3) {}
+    posterHide();
     if (P) { P.srcUrl = ''; }
     v.style.display = 'none';
   }
@@ -2384,7 +2431,7 @@
       setTimeout(function () { if (P === me && !P.preview) { P.startPos = at; startVideo(); } }, 2000 * P.errN);
       return;
     }
-    spin(false);
+    spin(false); posterHide(); try { V.muted = false; } catch (em) {}
     msg('No se pudo reproducir este video. ATRÁS para salir.');
     uiShow(true);
   }
@@ -2517,7 +2564,7 @@
     if (!P || P.seekId !== my) { return; }
     var o = P.opening;
     P.seekBusy = false; P.goalT = null; P.waitTo = 0; P.opening = null;
-    spin(false); posterHide();
+    spin(false); posterHide(); try { V.muted = false; } catch (em) {}
     if (ok) {
       P.lastGood = V.currentTime || 0;
       if (!isLive(P.it)) { setPos(P.it, P.lastGood); }
@@ -2545,6 +2592,8 @@
     if (t >= 20 && !isLive(P.it)) { setPos(P.it, t); }
     rtLog('abrir ' + Math.round(t) + ' ' + mode + ' #' + attempt + ' espera=' + wait + ' (' + (why || '') + ')');
     var v = vEl(); P.srcUrl = ''; clearVideo(v);
+    if (t >= 3) { try { v.muted = true; } catch (em) {} if (!P.preview) { posterShow(P.it, true); } }
+    else { try { v.muted = false; } catch (em2) {} }
     setTimeout(function () {
       if (P !== me || P.seekId !== my) { return; }
       var url = urlFor(P.it, P.fmt);
@@ -2559,6 +2608,7 @@
   }
   function openFailed(t) {
     P.seekBusy = false; P.goalT = null; P.opening = null; spin(false);
+    try { V.pause(); V.muted = false; } catch (ep) {}
     rtLog('abrir-imposible ' + Math.round(t));
     if (P.preview) { return; }
     P.failT = t;
@@ -2572,7 +2622,7 @@
     t = Math.max(0, t);
     P.failT = null; if (!P.preview) { msg(''); }
     var cp = capGet(), noRange = !!(cp && cp.range === false && vSrc().indexOf('.m3u8') < 0);
-    var near = inBuf(v, t) || Math.abs(t - c) <= SEEK_NEAR;
+    var near = inBuf(v, t) || Math.abs(t - c) <= SEEK_NEAR || isPx();
     if ((v.readyState || 0) < 2 || (why === 'inicio' && c > SEEK_NEAR)) { near = false; }
     if (!isLive(P.it) && (P.opening || (!near && !noRange))) { openAt(t, why); return; }
     var my = ++P.seekId;
@@ -2585,7 +2635,7 @@
     }
     try { v.currentTime = t; } catch (x) {}
     if (v.paused) { safePlay(v); }
-    seekWatch(my, t, P.waitTo ? 300000 : 4000, function () {
+    seekWatch(my, t, P.waitTo ? 300000 : (isPx() ? 9000 : 4000), function () {
       if (!P || P.seekId !== my) { return; }
       if (P.waitTo) { P.waitTo = 0; seekDone(my, false); return; }
       rtLog('salto-trabado'); openAt(t, 'trabado');
@@ -2668,13 +2718,15 @@
   }
   function pIcon(k) { centerIcon(k); }
   function tipSet() {}
-  function posterShow(it) {
+  function posterShow(it, cover) {
     var e = $('pPoster'); if (!e) { return; }
+    e.className = cover ? 'cover' : '';
+    if (cover) { e.style.backgroundImage = 'none'; e.style.display = 'block'; return; }
     var u = it && (it.backdrop || it.icon || (it.ser && (it.ser.backdrop || it.ser.icon)));
     if (u && showPosters) { e.style.backgroundImage = 'url("' + imgSz(u, 'w1280').replace(/"/g, '%22') + '")'; e.style.display = 'block'; }
     else { e.style.display = 'none'; }
   }
-  function posterHide() { var e = $('pPoster'); if (e) { e.style.display = 'none'; } }
+  function posterHide() { var e = $('pPoster'); if (e) { e.style.display = 'none'; e.className = ''; } }
 
   /* iconos dibujados como vectores (se ven nitidos en la TV) */
   var ICO = {
@@ -2995,6 +3047,9 @@
     for (i = 0; i < a.length; i++) { WT.audio.push(langName(a[i].language, i, 'a')); }
     for (i = 0; i < t.length; i++) { WT.subs.push(langName(t[i].language, i, 's')); }
     if (P && !P.preview && $('nChips')) { setTimeout(buildChips, 50); }
+    /* el idioma preferido se aplica UNA vez por video y nunca durante un salto */
+    if (WT.applied || (P && (P.seekBusy || P.opening))) { return; }
+    WT.applied = true;
     var pref = LS.get('rt_lang', { a: '', s: '' });
     if (pref.a) { for (i = 0; i < WT.audio.length; i++) { if (WT.audio[i] === pref.a) { if (i !== WT.aSel) { selAudio(i, true); } break; } } }
     if (pref.s) { for (i = 0; i < WT.subs.length; i++) { if (WT.subs[i] === pref.s) { selSub(i, true); break; } } }
@@ -3009,7 +3064,7 @@
     toast('Audio: ' + p.a);
   }
   function nudge() {
-    if (!V || !V.currentTime || (P && isLive(P.it))) { return; }
+    if (!V || !V.currentTime || (P && (isLive(P.it) || P.seekBusy || P.opening))) { return; }
     var t = V.currentTime;
     setTimeout(function () { try { V.currentTime = Math.max(0, t - 1); } catch (e) {} safePlay(V); }, 250);
   }
@@ -3039,7 +3094,7 @@
   /* reproductor propio de la TV: trae su menu de audio y subtitulos */
   function openLgPlayer() {
     if (!P) { return; }
-    var it = P.it, url = urlFor(it, P.fmt), pos = 0;
+    var it = P.it, url = urlFor(it, P.fmt, null, true), pos = 0;
     try { pos = Math.floor((P && P.failT) || (P && P.seekBusy && P.goalT) || V.currentTime || 0); } catch (e) {}
     var payload = { payload: [{ fullPath: url, fileName: it.name || 'RissoTv', mediaType: 'VIDEO', deviceType: 'DMR',
       lastPlayPosition: pos > 20 ? pos : -1, artist: '', subtitle: '', album: '', thumbnail: it.icon || '',
@@ -3335,6 +3390,7 @@
 
   /* ================= INICIO ================= */
   function init() {
+    try { pxStart(); } catch (epx) {}
     fit();
     window.addEventListener('resize', fit, false);
     document.addEventListener('keydown', onKey, false);
