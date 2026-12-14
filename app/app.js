@@ -2069,6 +2069,7 @@
     V.addEventListener('timeupdate', onTime, false);
     V.addEventListener('loadedmetadata', function () {
       if (!P) { return; }
+      subsApplyPref();
       if (!P.preview && P.resume > 5) { P.pend = P.resume; P.goal = P.resume; P.pendN = 0; }
       if (P.preview && P.startAt) { P.pend = P.startAt; P.goal = P.startAt; P.pendN = 0; P.startAt = 0; }
       P.resume = 0; applyPend(); onTime();
@@ -2560,6 +2561,7 @@
       var id = V && V.mediaId;
       if (id) {
         clearInterval(WT.poll); WT.mid = id;
+        if (!LS.get('rt_lang', { a: '', s: '' }).s) { luna('luna://com.webos.media/setSubtitleEnable', { enable: false, mediaId: id }); }
         WT.br = luna('luna://com.webos.media/subscribe', { mediaId: id, subscribe: true }, onMediaMsg);
       } else if (tries > 150) { clearInterval(WT.poll); WT.why = 'la TV no dio identificador del video'; }
     }, 100);
@@ -2598,6 +2600,10 @@
     var at2 = V && V.audioTracks; if (at2 && at2.length > i) { try { at2[i].enabled = true; } catch (e) {} for (var j = 0; j < at2.length; j++) { if (j !== i) { try { at2[j].enabled = false; } catch (e2) {} } } }
     if (!auto) { nudge(); toast('Audio: ' + (WT.audio[i] || '')); }
     if (!auto) { var p = LS.get('rt_lang', { a: '', s: '' }); p.a = WT.audio[i] || ''; LS.set('rt_lang', p); }
+  }
+  function subsApplyPref() {
+    var on = !!LS.get('rt_lang', { a: '', s: '' }).s, tt = V && V.textTracks;
+    if (!on && tt) { for (var q = 0; q < tt.length; q++) { try { tt[q].mode = 'disabled'; } catch (e) {} } }
   }
   function selSub(i, auto) {
     WT.sSel = i;
@@ -2714,9 +2720,9 @@
           if (/espa/i.test(nm)) { best = q; break; }
         }
         if (WT.subs.length) { selSub(k ? best : -1); }
-        else { for (q = 0; q < tt.length; q++) { tt[q].mode = (k && q === best) ? 'showing' : 'disabled'; } }
+        else { for (q = 0; q < tt.length; q++) { tt[q].mode = (k && q === best) ? 'showing' : 'disabled'; } var pp = LS.get('rt_lang', { a: '', s: '' }); pp.s = k ? 'si' : ''; LS.set('rt_lang', pp); }
         if (WT.mid && !WT.subs.length) { luna('luna://com.webos.media/setSubtitleEnable', { enable: !!k, mediaId: WT.mid }); }
-        toast(k ? 'Subtítulos activados' : 'Subtítulos desactivados');
+        toast(k ? 'Subtítulos activados' : 'Subtítulos desactivados. Si siguen saliendo, vienen grabados en la imagen del video', 5000);
       }, nSubs ? '' : (!P ? 'inicia el video primero' : (wait ? 'leyendo el video...' : 'este video no trae subtítulos')));
       var zN = [], cN = [];
       for (i = 0; i < SIZES.length; i++) { zN.push(SIZES[i][0]); }
