@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.1.0';
+  var VERSION = '1.1.1';
   var KEY = { BACK: 461, ESC: 27, BS: 8, DEL: 46, ENTER: 13, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19, STOP: 413, RW: 412, FF: 417,
     CHUP: 427, CHDN: 428 };
@@ -2289,7 +2289,7 @@
     if (!isPx() || (PX.ver || 0) < 4) { cb(null); return; }
     xhrGet('http://127.0.0.1:' + PX.port + '/state', 1200, function (t) { var o = null; try { o = JSON.parse(t); } catch (e) {} cb(o); }, function () { cb(null); });
   }
-  function pxBusy(o) { return !!(o && (o.pend > 0 || (o.dataAgo >= 0 && o.dataAgo < 3000))); }
+  function pxBusy(o) { return !!(o && o.pend > 0); }
   function bestSub(list) { for (var q = 0; q < list.length; q++) { if (/^(spa|es)/i.test(list[q].lang || '') || /espa/i.test(list[q].name || '')) { return q; } } return 0; }
   function pxLog(cb) {
     if (!PX.port) { cb([]); return; }
@@ -2596,7 +2596,7 @@
     }
     var it = P.it, v = vEl();
     if (P.flItem !== it) {
-      P.flItem = it; P.fl = !P.preview && flWanted(it); P.flF = 'mp4'; P.flA = 0; P.fOff = 0; P.fDur = 0; P.flInfo = null;
+      P.flItem = it; P.fl = !P.preview && flWanted(it); P.flF = 'mp4'; P.flA = 0; P.fOff = 0; P.fDur = 0; P.flInfo = null; P.flImgOk = false;
       P.rescN = 0; P.flTried = P.fl; P.nTried = !P.fl; P.flAudApplied = false;
     }
     if (!P.preview) { histFor(it); }
@@ -2701,6 +2701,18 @@
      Si la imagen no avanza 8 s aunque la TV ya tiene video cargado (el decodificador se trabo), se reabre en el
      mismo minuto. Hasta 6 rescates por titulo; despues se prueba el otro modo (normal <-> fluido). */
   var frz = { c: -1, at: 0 };
+  /* modo fluido con sonido pero sin imagen (la TV no decodifica ese formato): se prueba TS y luego el modo normal */
+  function noImage() {
+    var v = V, bytes = -1;
+    try { if (typeof v.webkitVideoDecodedByteCount === 'number') { bytes = v.webkitVideoDecodedByteCount; } } catch (e) {}
+    return (v.videoWidth || 0) === 0 && bytes <= 0;
+  }
+  setInterval(function () {
+    if (P && V && P.fl && !P.preview && !P.flImgOk && !P.seekBusy && !P.opening && !V.paused && (V.currentTime || 0) > 8) {
+      P.flImgOk = true;
+      if (noImage()) { rtLog('fluido: hay sonido pero no imagen'); flRescue(ctv(), 'sin imagen'); }
+    }
+  }, 2000);
   setInterval(function () {
     if (!P || !V || P.preview || isLive(P.it) || V.paused || P.userPaused || P.seekBusy || P.opening || P.scrub || screen !== 'player' || !vSrc()) { frz.c = -1; return; }
     var c = V.currentTime || 0, now = nowMs();
@@ -2739,13 +2751,31 @@
     if (n > 300) { o = {}; o[flKeyOf(it)] = v; }
     LS.set('yt_fl', o);
   }
+  /* TV antigua: webOS 1.x/2.x o modelos UB/UF/UG/LF (2014-2015). Su reproductor no puede dar saltos largos
+     dentro de MKV/TS progresivos (se queda en negro o vuelve al inicio): ahi el modo fluido va por defecto.
+     Criterio tomado de XUPER-HYDRA-PORT-WEBOS (cristianco7, licencia MIT). */
+  var LEGACY = null;
+  function tvInfo() { try { var d = window.PalmSystem && window.PalmSystem.deviceInfo; return (typeof d === 'string' ? JSON.parse(d) : d) || {}; } catch (e) { return {}; } }
+  function webosMajor() {
+    var d = tvInfo(), v = d.platformVersionMajor != null ? d.platformVersionMajor : (d.platformVersion || d.version || '');
+    var n = parseInt(String(v), 10);
+    if (!n) { var m = /Web0S[\/ ]?(\d+)/i.exec(navigator.userAgent || ''); n = m ? parseInt(m[1], 10) : 0; }
+    return n || 0;
+  }
+  function isLegacyTv() {
+    if (LEGACY !== null) { return LEGACY; }
+    if (window.RT_LEGACY_TEST != null) { LEGACY = !!window.RT_LEGACY_TEST; return LEGACY; }
+    var v = webosMajor(), model = String(tvInfo().modelName || '');
+    LEGACY = (v > 0 && v < 3) || /^\d{2}(UB|UF|UG|LF)/i.test(model) || (!v && /AppleWebKit\/53[0-8]/.test(navigator.userAgent || ''));
+    return LEGACY;
+  }
   function flAvail() { return pxOn() && (PX.ver || 0) >= 5 && PX.ffOk !== false; }
   function flWanted(it) {
     if (!it || isLive(it) || it.t === 'url' || !flAvail()) { return false; }
     var g = LS.get('rt_fluido', 'auto'), m = flPref(it);
     if (g === 'never') { return false; }
     if (m !== null) { return m === 1; }
-    return g === 'always';
+    return g === 'always' || isLegacyTv();
   }
   function flUrl(it) {
     return 'http://127.0.0.1:' + PX.port + '/fl?u=' + encodeURIComponent(urlFor0(it, P.fmt, 'direct')) + '&t=' + Math.floor(P.fOff || 0) +
@@ -2786,7 +2816,7 @@
     if (!P || isLive(P.it)) { return; }
     var at = shownTime();
     if (save !== false) { flSetPref(P.it, on ? 1 : 0); }
-    P.fl = on; P.flF = 'mp4'; P.flInfo = null; P.rescN = 0; P.errN = 0; P.flAudApplied = false;
+    P.fl = on; P.flF = 'mp4'; P.flInfo = null; P.rescN = 0; P.errN = 0; P.flAudApplied = false; P.flImgOk = false;
     if (on) { P.flTried = true; } else { P.nTried = true; }
     rtLog('modo ' + (on ? 'fluido' : 'normal') + ' (' + why + ')');
     toast(on ? 'Modo fluido activado para este título' : 'Modo normal para este título', 4000);
@@ -3018,10 +3048,13 @@
       if (P.fl) { P.fOff = t; }
       var url = urlFor(P.it, P.fmt);
       if (mode === 'mo') { setSrcMo(url, t); } else { setSrc(url); }
-      seekWatch(my, t, serIt(P.it) ? (mode === 'plain' ? 20000 : 14000) : (mode === 'plain' ? 15000 : 8000), function (reason) {
+      var lim = P.fl ? (t > 3 ? 30000 : 15000) : (serIt(P.it) ? (mode === 'plain' ? 20000 : 14000) : (mode === 'plain' ? 15000 : 8000));
+      seekWatch(my, t, lim, function (reason) {
         if (P !== me || P.seekId !== my) { return; }
         rtLog('abrir-fallo ' + reason);
-        if (attempt < 2) { openAt(t, 'reintento', attempt + 1); return; }
+        /* TV antigua en modo normal: reintentar el mismo camino no sirve, se pasa al modo fluido */
+        if (!P.fl && isLegacyTv() && flRescue(t, 'salto fallido')) { return; }
+        if (attempt < (P.fl ? 1 : 2)) { openAt(t, 'reintento', attempt + 1); return; }
         openFailed(t);
       });
     };
@@ -3031,7 +3064,7 @@
   function flRescue(t, why) {
     if (!P || P.preview || isLive(P.it)) { return false; }
     if (P.fl) {
-      if (P.flF !== 'ts') { P.flF = 'ts'; rtLog('fluido: se prueba TS (' + why + ')'); P.errN = 0; openAt(t, 'fluido-ts', 0, true); return true; }
+      if (P.flF !== 'ts') { P.flF = 'ts'; P.flImgOk = false; rtLog('fluido: se prueba TS (' + why + ')'); P.errN = 0; openAt(t, 'fluido-ts', 0, true); return true; }
       if (!P.nTried) { flSwitch(false, why); return true; }
       return false;
     }
@@ -3085,7 +3118,9 @@
     seekWatch(my, t, P.waitTo ? 300000 : (isPx() ? (serIt(P.it) ? 16000 : 9000) : 4000), function () {
       if (!P || P.seekId !== my) { return; }
       if (P.waitTo) { P.waitTo = 0; seekDone(my, false); return; }
-      rtLog('salto-trabado'); openAt(t, 'trabado');
+      rtLog('salto-trabado');
+      if (!P.fl && isLegacyTv() && flRescue(t, 'salto trabado')) { return; }
+      openAt(t, 'trabado');
     });
   }
 
