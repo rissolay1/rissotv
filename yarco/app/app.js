@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.1.3';
+  var VERSION = '1.1.4';
   var KEY = { BACK: 461, ESC: 27, BS: 8, DEL: 46, ENTER: 13, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19, STOP: 413, RW: 412, FF: 417,
     CHUP: 427, CHDN: 428 };
@@ -249,11 +249,26 @@
       cache[k] = out; cb(out);
     }, function () { cb([], true); });
   }
+  /* memoria: solo se guardan las ultimas 8 categorias abiertas (cada una puede tener miles de titulos) */
+  var cacheLru = [];
+  function cachePut(k, list) {
+    cache[k] = list;
+    for (var i = cacheLru.length - 1; i >= 0; i--) { if (cacheLru[i] === k) { cacheLru.splice(i, 1); } }
+    cacheLru.push(k);
+    while (cacheLru.length > 8) { delete cache[cacheLru.shift()]; }
+  }
+  /* soltar lo que se puede volver a pedir: catalogo completo del buscador y categorias guardadas */
+  function memTrim(why) {
+    var n = 0;
+    if (cache.index && !cache.indexQ) { cache.index = null; n++; }
+    if (why === 'video') { while (cacheLru.length > 2) { delete cache[cacheLru.shift()]; n++; } }
+    if (n) { try { rtLog('memoria: liberado (' + why + ')'); } catch (e) {} }
+  }
   function getItems(kind, catId, cb) {
     var k = 'i:' + kind + ':' + catId;
     if (cache[k]) { cb(cache[k]); return; }
     apiGet('action=' + ITEMS[kind] + '&category_id=' + encodeURIComponent(catId), function (r) {
-      var list = mapItems(kind, r); if (kind !== 'live') { list.sort(byNewest); } cache[k] = list; cb(list);
+      var list = mapItems(kind, r); r = null; if (kind !== 'live') { list.sort(byNewest); } cachePut(k, list); cb(list);
     }, function () { cb([], true); });
   }
   function pickCats(cats, re) {
@@ -361,8 +376,35 @@
 
   var lazyT = null, imgQ = [], imgBusy = 0;
   function lazy() { clearTimeout(lazyT); lazyT = setTimeout(doLazy, 90); }
+  /* memoria: una caratula cargada ocupa ~0.7 MB (y mucho mas si el proveedor la manda en tamano original).
+     Las que quedan lejos de la pantalla o en pantallas ocultas se sueltan y se vuelven a pedir al acercarse. */
+  function imgRelease(e) {
+    var u = e.getAttribute('data-bgl'); if (!u) { return; }
+    e.removeAttribute('data-bgl'); e.style.backgroundImage = ''; e.setAttribute('data-bg', u);
+  }
+  function imgReleaseFar(all) {
+    var list = document.querySelectorAll('[data-bgl]'), H = window.innerHeight, W = window.innerWidth;
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i];
+      if (all || e.offsetWidth === 0) { imgRelease(e); continue; }
+      var r = e.getBoundingClientRect();
+      /* margen mayor que el de carga (doLazy) para que no se suelten y pidan una y otra vez */
+      if (r.bottom < -1000 || r.top > H + 1500 || r.right < -1200 || r.left > W + 2400) { imgRelease(e); }
+    }
+  }
+  /* fondos grandes (cartelera y ficha): se quitan mientras se ve un video y se devuelven al salir */
+  function bigBgPark(park) {
+    var l = document.querySelectorAll('#billBg, .ybg');
+    for (var i = 0; i < l.length; i++) {
+      var e = l[i];
+      if (park) { if (e.style.backgroundImage && e.style.backgroundImage !== 'none') { e._bgPark = e.style.backgroundImage; e.style.backgroundImage = 'none'; } }
+      else if (e._bgPark) { e.style.backgroundImage = e._bgPark; e._bgPark = null; }
+    }
+  }
   function doLazy() {
     if (!showPosters || !curRoot) { return; }
+    if (screen === 'player') { return; }
+    imgReleaseFar(false);
     var list = document.querySelectorAll('[data-bg]');
     var H = window.innerHeight, W = window.innerWidth, cand = [], i;
     for (i = 0; i < list.length; i++) {
@@ -388,7 +430,9 @@
         imgBusy++;
         function fin(ok) {
           if (done) { return; } done = true; imgBusy--;
-          if (ok) { e.style.backgroundImage = 'url("' + u.replace(/"/g, '%22') + '")'; }
+          im.onload = im.onerror = null; im = null;
+          if (ok && e.offsetWidth > 0 && screen !== 'player') { e.style.backgroundImage = 'url("' + u.replace(/"/g, '%22') + '")'; e.setAttribute('data-bgl', u); }
+          else { e.setAttribute('data-bg', u); }
           pumpImg();
         }
         im.onload = function () { fin(true); }; im.onerror = function () { fin(false); };
@@ -804,6 +848,7 @@
       }
       accts = out.slice(0, 20); saveAccts();
       cache = {};
+      cacheLru = [];
       ok();
     }, function (err) { acct = null; fail(err); });
   }
@@ -1210,7 +1255,7 @@
   var latestBusy = false;
   function latestRefresh() {
     var o = LS.get(latestKey(), null), now = new Date().getTime();
-    if (latestBusy || (o && o.at && now - o.at < 3 * 3600 * 1000)) { return; }
+    if (latestBusy || screen === 'player' || (o && o.at && now - o.at < 24 * 3600 * 1000)) { return; }
     latestBusy = true;
     var res = { m: [], s: [], at: now };
     function top(kind, d) {
@@ -1230,6 +1275,7 @@
       return best;
     }
     setTimeout(function () {
+      if (screen === 'player') { latestBusy = false; return; }
       apiGet('action=get_vod_streams', function (d) {
         res.m = top('movie', d); d = null;
         apiGet('action=get_series', function (d2) {
@@ -1698,9 +1744,16 @@
 
   /* ================= BUSCADOR ================= */
   var popular = [];
-  function mapBig(kind, d) { return mapItems(kind, d, true); }
+  function mapBig(kind, d) {
+    var l = mapItems(kind, d, true);
+    for (var i = 0; i < l.length; i++) { if (l[i].t === 'series') { l[i].plot = ''; l[i].cast = ''; l[i].genre = ''; } }
+    return l;
+  }
+  /* el catalogo completo se suelta si nadie lo usa en 3 minutos */
+  setInterval(function () { if (cache.index && !cache.indexQ && new Date().getTime() - (cache.indexUsed || 0) > 180000) { memTrim('sin uso'); } }, 60000);
 
   function ensureIndex(cb) {
+    cache.indexUsed = new Date().getTime();
     if (cache.index) { cb(cache.index); return; }
     if (cache.indexQ) { cache.indexQ.push(cb); return; }
     cache.indexQ = [cb];
@@ -1713,8 +1766,9 @@
       }
       var kind = todo.shift();
       apiGet('action=' + ITEMS[kind], function (d) {
-        var l = mapBig(kind, d);
+        var l = mapBig(kind, d); d = null;
         for (var i = 0; i < l.length; i++) { l[i].pn = plain(l[i].name); idx.push(l[i]); }
+        l = null;
         next();
       }, function () { next(); });
     }
@@ -2200,6 +2254,7 @@
         txt = null;
         $('toast').style.display = 'none';
         if (!res.total) { toast('La lista no tiene elementos (o solo tenia contenido bloqueado)'); return; }
+        var mk; for (mk in m3uCache) { if (m3uCache.hasOwnProperty(mk)) { delete m3uCache[mk]; } }
         m3uCache[l.url] = res;
         if (loadedSec === 'lists') { renderListsSection(); }
         openM3UGroups(l, res);
@@ -2621,6 +2676,7 @@
   }
   function enterPlayerScreen() {
     screen = 'player';
+    imgQ = []; imgReleaseFar(true); bigBgPark(true); memTrim('video');
     $('app').style.display = 'none';
     $('sPlayer').style.display = 'block';
     buildUi();
@@ -3535,6 +3591,7 @@
       if (curRoot && curRoot._onShow) { try { curRoot._onShow(); } catch (eo) {} }
     }
     if (cur && cur.classList) { cur.classList.add('on'); }
+    bigBgPark(false);
     lazy();
   }
 
