@@ -1,4 +1,4 @@
-/* RissoTv 0.7.1 - reproductor Xtream/M3U para LG webOS 2.x (WebKit 538). Solo ES5. */
+/* RissoTv 0.7.2 - reproductor Xtream/M3U para LG webOS 2.x (WebKit 538). Solo ES5. */
 (function () {
   'use strict';
 
@@ -1759,34 +1759,104 @@
   }
 
   /* ================= AJUSTES ================= */
+  /* ---- actualizaciones desde GitHub ---- */
+  var UPD_BASE = 'https://raw.githubusercontent.com/rissolay1/rissotv/main/app/';
+  function verCmp(a, b) {
+    a = String(a || '0').split('.'); b = String(b || '0').split('.');
+    for (var i = 0; i < Math.max(a.length, b.length); i++) {
+      var x = parseInt(a[i] || '0', 10), y = parseInt(b[i] || '0', 10);
+      if (x !== y) { return x > y ? 1 : -1; }
+    }
+    return 0;
+  }
+  function checkUpdate() {
+    openPop('Actualizaciones', [{ label: 'Buscando una versión nueva...', act: function () {} }]);
+    xhrGet(UPD_BASE + 'version.json?t=' + new Date().getTime(), 8000, function (t) {
+      var info = null; try { info = JSON.parse(t); } catch (e) {}
+      closePop();
+      if (!info || !info.version) { openPop('Actualizaciones', [{ label: 'No se pudo leer la información de la versión', act: function () { closePop(); } }]); return; }
+      if (verCmp(info.version, VERSION) <= 0) {
+        openPop('Actualizaciones', [{ label: 'Ya tienes la versión más reciente', value: VERSION, act: function () { closePop(); } }]);
+        return;
+      }
+      openPop('Nueva versión ' + info.version, [
+        { label: 'Actualizar ahora', value: info.version, act: function () { closePop(); downloadUpdate(info); } },
+        { label: info.notas || 'Mejoras y correcciones', act: function () { closePop(); downloadUpdate(info); } },
+        { label: 'Más tarde', act: function () { closePop(); } }
+      ]);
+    }, function () {
+      closePop();
+      openPop('Actualizaciones', [{ label: 'Sin conexión con GitHub. Revisa el internet de la TV.', act: function () { closePop(); } }]);
+    });
+  }
+  function downloadUpdate(info) {
+    var files = ['body.html', 'app.css', 'qr.js', 'app.js'], pkg = {}, i = 0, bust = '?t=' + new Date().getTime();
+    toast('Descargando versión ' + info.version + '...', 30000);
+    function next() {
+      if (i >= files.length) {
+        if (!pkg['app.js'] || pkg['app.js'].length < 1000) { toast('La descarga llegó incompleta, intenta otra vez'); return; }
+        try {
+          localStorage.setItem('rt_upd', JSON.stringify({ ver: info.version, files: pkg, at: new Date().getTime() }));
+          localStorage.setItem('rt_upd_new', JSON.stringify(info.version));
+        } catch (e) { toast('No hay espacio para guardar la actualización'); return; }
+        toast('Listo. Reiniciando RissoTv...', 3000);
+        setTimeout(function () { location.reload(); }, 1200);
+        return;
+      }
+      var f = files[i++];
+      xhrGet(UPD_BASE + f + bust, 30000, function (t) { pkg[f] = t; next(); }, function () { toast('No se pudo descargar la actualización'); });
+    }
+    next();
+  }
+
+  /* ================= AJUSTES ================= */
   function openSettings() {
-    var root = mkdiv('', '<div class="backbtn fz">&lt; Atr&aacute;s</div><div class="scrtitle">Ajustes</div><div class="setlist"></div>' +
-      '<div class="setnote">El contenido para adultos esta bloqueado siempre: se ocultan categorias, canales, peliculas y series de cualquier lista, y no hay forma de activarlo. ' +
-      'Si tu proveedor lo nombra de otra manera, pidele una lista sin contenido adulto.</div>');
+    var root = mkdiv('', '<div class="backbtn fz">&lt; Atr&aacute;s</div><div class="scrtitle">Ajustes</div><div class="setwrap tsv"><div class="setlist"></div></div>');
     pushScreen(root);
     backBtn(root);
     var box = root.querySelector('.setlist');
-    var items = [
-      { l: 'Formato de canales en vivo', v: function () { return liveFmt === 'm3u8' ? 'HLS (m3u8)' : 'TS'; }, a: function () { liveFmt = (liveFmt === 'm3u8') ? 'ts' : 'm3u8'; LS.set('tl_fmt', liveFmt); } },
-      { l: 'Calidad de video', v: function () { return LS.get('rt_bestq', true) === false ? 'La que elijas' : 'Siempre la mejor disponible'; }, a: function () { LS.set('rt_bestq', LS.get('rt_bestq', true) === false); } },
-      { l: 'Imagenes y caratulas', v: function () { return showPosters ? 'Si' : 'No'; }, a: function () { showPosters = !showPosters; LS.set('tl_posters', showPosters); } },
-      { l: 'Contenido para adultos', v: function () { return 'Bloqueado siempre'; }, a: function () { toast('Esta bloqueado y no se puede activar'); } },
-      { l: 'Cuentas Xtream', v: function () { return 'Administrar'; }, a: function () { openLogin(); } },
-      { l: 'Version', v: function () { return 'RissoTv ' + VERSION + (window.RT_REMOTE ? ' (actualizada)' : ''); }, a: function () {} },
-      { l: 'Buscar actualizaciones', v: function () { return 'Reiniciar y buscar'; }, a: function () { location.reload(); } }
+    var groups = [
+      ['REPRODUCCIÓN', [
+        { l: 'Calidad de video', d: 'Busca automáticamente la versión 4K, FHD o HD del mismo título',
+          v: function () { return LS.get('rt_bestq', true) === false ? 'Normal' : 'La mejor'; }, a: function () { LS.set('rt_bestq', LS.get('rt_bestq', true) === false); } },
+        { l: 'Formato de canales en vivo', d: 'Si un canal no abre, prueba el otro formato',
+          v: function () { return liveFmt === 'm3u8' ? 'HLS (m3u8)' : 'TS'; }, a: function () { liveFmt = (liveFmt === 'm3u8') ? 'ts' : 'm3u8'; LS.set('tl_fmt', liveFmt); } },
+        { l: 'Idioma preferido', d: 'Se elige solo al reproducir, si el video lo trae',
+          v: function () { var p = LS.get('rt_lang', { a: '', s: '' }); return p.a || 'Original'; },
+          a: function () { var p = LS.get('rt_lang', { a: '', s: '' }); p.a = ''; p.s = ''; LS.set('rt_lang', p); toast('Se usará el idioma original del video'); } }
+      ]],
+      ['CONTENIDO', [
+        { l: 'Imágenes y carátulas', d: 'Desactívalas si tu internet es lento',
+          v: function () { return showPosters ? 'Activadas' : 'Desactivadas'; }, a: function () { showPosters = !showPosters; LS.set('tl_posters', showPosters); } },
+        { l: 'Contenido para adultos', d: 'Oculto en todas las listas. No se puede activar',
+          v: function () { return 'Bloqueado'; }, a: function () { toast('Está bloqueado y no se puede activar'); } }
+      ]],
+      ['CUENTA', [
+        { l: 'Cuentas Xtream', d: 'Agregar, cambiar o borrar cuentas',
+          v: function () { return accts.length + (accts.length === 1 ? ' cuenta' : ' cuentas'); }, a: function () { openLogin(); } }
+      ]],
+      ['APLICACIÓN', [
+        { l: 'Buscar actualizaciones', d: 'Descarga la versión nueva desde GitHub',
+          v: function () { return 'Buscar'; }, a: function () { checkUpdate(); } },
+        { l: 'Versión instalada', d: window.RT_REMOTE ? 'Actualizada desde GitHub' : 'Versión del instalador',
+          v: function () { return VERSION; }, a: function () {} }
+      ]]
     ];
-    function paint(keep) {
+    function paint() {
       box.innerHTML = '';
-      for (var i = 0; i < items.length; i++) {
-        (function (it) {
-          var d = mkdiv('setit fz', esc(it.l) + '<span>' + esc(it.v()) + '</span>');
-          d._act = function () { it.a(); if (root.parentNode) { var idx = indexOfChild(box, d); paint(); setCur(box.childNodes[idx]); } };
-          box.appendChild(d);
-        }(items[i]));
+      for (var g = 0; g < groups.length; g++) {
+        box.appendChild(mkdiv('sgh', esc(groups[g][0])));
+        for (var i = 0; i < groups[g][1].length; i++) {
+          (function (it) {
+            var d = mkdiv('setit fz', '<div class="sl">' + esc(it.l) + '</div><div class="sd">' + esc(it.d) + '</div><div class="sval">' + esc(it.v()) + '</div>');
+            d._act = function () { it.a(); if (root.parentNode && curRoot === root) { d.querySelector('.sval').textContent = it.v(); } };
+            box.appendChild(d);
+          }(groups[g][1][i]));
+        }
       }
     }
     paint();
-    setCur(box.firstChild);
+    setCur(box.querySelector('.setit'));
   }
   function indexOfChild(box, el) { for (var i = 0; i < box.childNodes.length; i++) { if (box.childNodes[i] === el) { return i; } } return 0; }
 

@@ -185,7 +185,7 @@ svg.ic { width: 40px; height: 40px; fill: none; stroke: #fff; stroke-width: 2; s
 .hwrap .hrow { width: 1800px; }
 
 /* ajustes y formularios */
-.setlist { position: absolute; left: 260px; top: 150px; width: 1400px; }
+.setlist { position: relative; width: 1388px; }
 .setit { height: 100px; line-height: 100px; background: #161616; border-radius: 10px; margin-bottom: 14px; padding: 0 34px; font-size: 34px; position: relative; }
 .setit span { position: absolute; right: 34px; top: 0; color: #f0c040; }
 .setit.on { background: #2a2a2a; }
@@ -387,3 +387,16 @@ svg.ic { width: 40px; height: 40px; fill: none; stroke: #fff; stroke-width: 2; s
 .ht:after { content: ''; position: absolute; left: 0; top: 0; right: 0; bottom: 0; border: 6px solid transparent; }
 .ht.on { box-shadow: none; }
 .ht.on:after { border-color: #f0c040; }
+
+/* ajustes */
+.setwrap { position: absolute; left: 260px; top: 130px; width: 1400px; height: 930px; }
+.setlist { padding: 6px 6px 40px 6px; }
+.sgh { font-size: 24px; font-weight: bold; color: #f0c040; letter-spacing: 2px; margin: 22px 0 10px 6px; }
+.setit { height: 112px; line-height: normal; background: #161616; border-radius: 12px; margin-bottom: 12px; padding: 0; position: relative; }
+.setit .sl { position: absolute; left: 34px; top: 20px; width: 900px; font-size: 32px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.setit .sd { position: absolute; left: 34px; top: 66px; width: 900px; font-size: 22px; color: #8d8d8d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.setit .sval { position: absolute; right: 30px; top: 30px; max-width: 380px; height: 52px; line-height: 52px; padding: 0 24px; border-radius: 26px; background: #262626;
+  color: #f0c040; font-size: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.setit.on { background: #262626; box-shadow: inset 0 0 0 4px #f0c040; }
+.setit.on .sval { background: #f0c040; color: #111; }
+.setit span { display: none; }
