@@ -1,6 +1,6 @@
 {
   "id": "com.yarcotv.app",
-  "version": "1.0.1",
+  "version": "1.0.3",
   "vendor": "YarcoTV",
   "type": "web",
   "main": "index.html",
