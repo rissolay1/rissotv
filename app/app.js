@@ -2166,9 +2166,12 @@
       clearTimeout(P.stallT);
       var at = V.currentTime || 0, me = P;
       P.stallT = setTimeout(function () {
-        if (P !== me || P.preview || P.seekBusy || isLive(P.it)) { return; }
-        if (Math.abs((V.currentTime || 0) - at) < 1 && !V.paused) { rtLog('stall-pausa-5s'); try { V.pause(); } catch (e) {} setTimeout(function () { if (P === me) { safePlay(V); } }, 5000); }
-      }, 12000);
+        if (P !== me || P.preview || P.seekBusy || P.opening || P.userPaused) { return; }
+        if (Math.abs((V.currentTime || 0) - at) < 1) {
+          rtLog('trabado-reconectar');
+          if (isLive(P.it)) { startVideo(); } else { openAt(P.lastGood || at, 'reconectar'); }
+        }
+      }, 10000);
     }, false);
     V.addEventListener('timeupdate', onTime, false);
     V.addEventListener('error', onVideoError, false);
@@ -2183,27 +2186,36 @@
     var e = ((/\.([a-z0-9]{2,4})(\?|#|$)/i.exec(u) || [])[1] || '').toLowerCase();
     return { mp4: 'video/mp4', m4v: 'video/mp4', mkv: 'video/x-matroska', avi: 'video/x-msvideo', ts: 'video/mp2t', m3u8: 'application/vnd.apple.mpegurl', webm: 'video/webm', mov: 'video/quicktime' }[e] || 'video/mp4';
   }
-  /* Abre el video. Si hay que empezar en un minuto, se le pasa a la TV de entrada (mediaOption de webOS):
-     asi descarga desde ese punto y no desde el inicio. Si la TV no lo acepta, se usa el salto normal. */
-  function setSrc(url, startSec) {
-    var v = vEl();
+  function clearVideo(v) {
     try { v.pause(); } catch (e0) {}
     while (v.firstChild) { v.removeChild(v.firstChild); }
-    if (v.getAttribute('src')) { v.removeAttribute('src'); try { v.load(); } catch (e1) {} }
-    P.srcUrl = url; P.moStart = 0;
-    v.preload = 'auto';
-    if (startSec > 5 && typeof PalmServiceBridge !== 'undefined' && !LS.get('rt_nomo', false)) {
-      var mo = { option: { transmission: { playTime: { start: Math.floor(startSec * 1000) } } } };
-      var so = document.createElement('source');
-      so.setAttribute('src', url);
-      so.setAttribute('type', mimeOf(url) + ';mediaOption=' + escape(JSON.stringify(mo)));
-      so.addEventListener('error', function () { if (P && P.moStart) { rtLog('mediaOption-rechazado'); LS.set('rt_nomo', true); var t = P.moStart; setSrc(url, 0); P.startPos = t; } }, false);
-      v.appendChild(so);
-      P.moStart = startSec;
-      rtLog('abrir en ' + Math.round(startSec) + ' (nativo)');
-    } else {
-      v.src = url;
-    }
+    if (v.getAttribute('src')) { v.removeAttribute('src'); }
+    try { v.load(); } catch (e1) {}
+  }
+  /* abrir el video desde el inicio */
+  function setSrc(url) {
+    var v = vEl();
+    clearVideo(v);
+    P.srcUrl = url; v.preload = 'auto';
+    v.src = url;
+    try { v.load(); } catch (e2) {}
+    safePlay(v);
+  }
+  /* abrir el video empezando en un minuto, pasandoselo a la TV de entrada (mediaOption de webOS) */
+  function setSrcMo(url, t) {
+    var v = vEl();
+    clearVideo(v);
+    P.srcUrl = url; v.preload = 'auto';
+    var mo = { option: { transmission: { playTime: { start: Math.floor(t * 1000) } } } };
+    var so = document.createElement('source'), me = P, id = P.seekId;
+    so.setAttribute('src', url);
+    so.setAttribute('type', mimeOf(url) + ';mediaOption=' + escape(JSON.stringify(mo)));
+    so.addEventListener('error', function () {
+      if (P !== me || P.seekId !== id || !P.opening) { return; }
+      rtLog('mediaOption-rechazado'); LS.set('rt_nomo', true);
+      openAt(P.opening.t, 'mo-error', P.opening.attempt, true);
+    }, false);
+    v.appendChild(so);
     try { v.load(); } catch (e2) {}
     safePlay(v);
   }
@@ -2291,7 +2303,7 @@
     P.prevScreen = screen; P.prevScope = scope; P.prevCur = cur;
     enterPlayerScreen();
     applyRect(); histFor(P.it);
-    if (V && !V.paused) { spin(false); }
+    if (P.opening) { spin(true); } else if (V && !V.paused) { spin(false); }
   }
 
   function startVideo() {
@@ -2308,7 +2320,11 @@
     applyRect();
     if (!P.preview) { buildUi(); spin(true); if (!P.fromPrev) { posterShow(it); } }
     var sp0 = (!isLive(it) && P.startPos > 5) ? P.startPos : 0;
-    try { setSrc(urlFor(it, P.fmt), sp0); if (sp0 && P.moStart) { P.startPos = 0; P.goalT = sp0; } } catch (e) { msg('No se pudo iniciar la reproduccion'); }
+    P.startPos = 0;
+    try {
+      if (sp0) { openAt(sp0, 'retomar', 0, true); }
+      else { P.seekId++; P.opening = null; P.seekBusy = false; P.goalT = null; setSrc(urlFor(it, P.fmt)); }
+    } catch (e) { msg('No se pudo iniciar la reproduccion'); }
   }
 
   function onMeta() {
@@ -2320,22 +2336,19 @@
       /* HLS sin duracion no sirve para adelantar: se usa el archivo directo */
       rtLog('hls-sin-duracion');
       var c1 = capGet(); if (c1 && LS.get('rt_vodmode', 'auto') === 'auto') { c1.hls = false; c1.hlsNoDur = true; LS.set(capKey(), c1); }
-      P.forceDirect = true; startVideo(); return;
+      var at0 = P.opening ? P.opening.t : 0;
+      P.seekId++; P.opening = null; P.seekBusy = false;
+      P.forceDirect = true; P.startPos = at0; startVideo(); return;
     }
-    if (P.moStart) {
-      var ms = P.moStart; P.moStart = 0;
-      var me2 = P;
-      setTimeout(function () {
-        if (P !== me2) { return; }
-        if (Math.abs((V.currentTime || 0) - ms) > 30) { rtLog('nativo-no-llego ' + Math.round(V.currentTime || 0)); P.seekBusy = false; goTo(ms, 'reabrir'); }
-        else { rtLog('nativo-ok'); P.seekBusy = false; P.goalT = null; P.lastGood = ms; }
-      }, 1500);
-      onTime(); return;
-    }
-    if (P.reopenTo) { var rt0 = P.reopenTo; P.reopenTo = 0; P.seekBusy = false; goTo(rt0, 'reabrir'); onTime(); return; }
     if (!P.preview) { setTimeout(function () { if (P && !P.preview) { buildChips(); } }, 1500); }
-    var sp = P.startPos; P.startPos = 0;
-    if (sp > 5 && !isLive(P.it)) { goTo(sp, 'resume'); }
+    var o = P.opening;
+    if (o && o.id === P.seekId && o.mode === 'meta' && !o.sought) {
+      /* video recien abierto: se coloca en el minuto antes de que avance */
+      o.sought = true; o.soughtAt = nowMs();
+      rtLog('ir-al-minuto ' + Math.round(o.t));
+      try { V.currentTime = o.t; } catch (e) {}
+      if (V.paused) { safePlay(V); }
+    }
     onTime();
   }
 
@@ -2346,6 +2359,7 @@
     if (!v) { return; }
     try { if (P && !P.preview && !isLive(P.it) && v.currentTime > 5 && !P.seekBusy) { setPos(P.it, v.currentTime); } } catch (e) {}
     tracksReset();
+    if (P) { P.seekId++; P.opening = null; P.seekBusy = false; P.failT = null; clearTimeout(P.stallT); }
     try { v.pause(); while (v.firstChild) { v.removeChild(v.firstChild); } v.removeAttribute('src'); v.load(); } catch (e2) {}
     if (P) { P.srcUrl = ''; }
     v.style.display = 'none';
@@ -2355,15 +2369,17 @@
     if (!P || !V || !vSrc()) { return; }
     rtLog('error ' + (V.error ? V.error.code : '?'));
     if (P.it.t === 'live' && P.fmt === 'm3u8' && !P.triedTs) { P.triedTs = true; P.fmt = 'ts'; startVideo(); return; }
-    if (P.forceHls && vSrc().indexOf('.m3u8') > 0) { P.forceHls = false; P.forceDirect = true; reopenAt(P.goalT || P.lastGood || 0, 'direct'); return; }
+    var atE = (P.opening ? P.opening.t : 0) || P.goalT || P.lastGood || 0;
+    P.seekId++; P.opening = null; P.seekBusy = false;
+    if (P.forceHls && vSrc().indexOf('.m3u8') > 0) { P.forceHls = false; P.forceDirect = true; P.startPos = atE; startVideo(); return; }
     if (!isLive(P.it) && P.it.t !== 'url' && !P.forceDirect && vSrc().indexOf('.m3u8') > 0) {
       var c0 = capGet(); if (c0 && LS.get('rt_vodmode', 'auto') === 'auto') { c0.hls = false; c0.hlsFail = true; LS.set(capKey(), c0); }
-      P.forceDirect = true; P.startPos = P.lastGood || 0; startVideo(); return;
+      P.forceDirect = true; P.startPos = atE; startVideo(); return;
     }
     if (P.preview) { return; }
     if ((P.errN || 0) < 3) {
       P.errN = (P.errN || 0) + 1;
-      var at = P.goalT || P.lastGood || 0, me = P;
+      var at = atE, me = P;
       spin(true);
       setTimeout(function () { if (P === me && !P.preview) { P.startPos = at; startVideo(); } }, 2000 * P.errN);
       return;
@@ -2445,91 +2461,135 @@
     if (show && nc.style.display !== 'block') {
       nc.style.display = 'block';
       var nx = P.list[P.idx + 1];
-      nc.innerHTML = '<div class="nnt">Siguiente episodio</div><div class="nnn">' + esc('E' + (nx.epnum || (P.idx + 2)) + (nx.title ? ' · ' + nx.title : '')) + '</div>';
+      var nxn = epName(nx);
+      nc.innerHTML = '<div class="nnt">Siguiente episodio</div><div class="nnn">' + esc('E' + (nx.epnum || (P.idx + 2)) + (nxn ? ' · ' + nxn : '')) + '</div>';
     } else if (!show && nc.style.display === 'block') { nc.style.display = 'none'; }
   }
 
-  /* ---------- SALTAR A UN MINUTO (rapido, con plan B) ---------- */
+  /* ---------- SALTAR A UN MINUTO (como Netflix) ----------
+     - Salto corto (lo que ya esta cargado o menos de 30 s): se mueve ahi mismo.
+     - Salto largo, reinicio o video trabado: se cierra la conexion y se vuelve a abrir el video
+       empezando en ese minuto (lo mismo que salir y volver a entrar, que en esta TV si funciona).
+     - Muestra la carga de 0 a 100 %. Si no arranca, reintenta solo con otra forma y mas espera,
+       y recuerda la que funciono con tu TV y tu proveedor. */
+  var SEEK_NEAR = 30;
+  function nowMs() { return new Date().getTime(); }
   function inBuf(v, t) {
     try { for (var i = 0; i < v.buffered.length; i++) { if (t >= v.buffered.start(i) && t <= v.buffered.end(i) - 2) { return true; } } } catch (e) {}
     return false;
   }
-  /* Un solo salto. Despues no se toca nada: solo se mira si el video avanza.
-     Si a los 3 s sigue trabado: una pausa de 5 s y reanudar (lo que destraba esta TV). Nada mas. */
-  function goTo(t, why) {
-    if (!P || !V) { return; }
-    var v = V, my = ++P.seekId, d = durOf();
+  function moOk() { return typeof PalmServiceBridge !== 'undefined' && !LS.get('rt_nomo', false); }
+  function openMode(t) {
+    if (t < 3) { return 'plain'; }
+    if (LS.get('rt_seekmode', '') === 'meta' || !moOk()) { return 'meta'; }
+    return 'mo';
+  }
+  /* vigila que el video arranque. "limit" = segundos SIN NINGUN avance de carga antes de reintentar
+     (si la TV va descargando, se le da mas tiempo, hasta 3 veces). */
+  function seekWatch(my, t, limit, onFail) {
+    var t0 = nowMs(), tA = t0, last = -1, okN = 0, me = P, lrs = -1, lba = -1;
+    function tick() {
+      if (P !== me || P.seekId !== my) { return; }
+      var v = V, c = v.currentTime || 0, o = P.opening;
+      var rs = v.readyState || 0, ba = bufAhead(t);
+      if (rs > lrs || ba > lba + 0.5) { if (lrs >= 0) { tA = nowMs(); } lrs = Math.max(lrs, rs); lba = Math.max(lba, ba); }
+      var adv = last >= 0 && c > last + 0.05 && !v.paused;
+      if (adv && Math.abs(c - t) < 45) { okN++; if (okN >= 2) { seekDone(my, true); return; } }
+      else { okN = 0; }
+      if (adv && Math.abs(c - t) >= 45 && o && o.id === my) {
+        if (o.mode === 'mo' && !o.sought) {
+          /* la TV no hizo caso al minuto pedido: se salta ahora, con el video recien abierto */
+          rtLog('mediaOption-ignorado'); LS.set('rt_nomo', true);
+          o.mode = 'meta'; o.sought = true; o.soughtAt = nowMs();
+          try { v.currentTime = t; } catch (e) {}
+          t0 = tA = nowMs(); last = -1; okN = 0;
+          setTimeout(tick, 300); return;
+        }
+        if (o.mode === 'meta' && o.sought && nowMs() - (o.soughtAt || 0) > 3000) { onFail('lejos'); return; }
+      }
+      last = c;
+      if (nowMs() - tA > limit || nowMs() - t0 > limit * 3) { onFail('trabado'); return; }
+      setTimeout(tick, 300);
+    }
+    setTimeout(tick, 300);
+  }
+  function seekDone(my, ok) {
+    if (!P || P.seekId !== my) { return; }
+    var o = P.opening;
+    P.seekBusy = false; P.goalT = null; P.waitTo = 0; P.opening = null;
+    spin(false); posterHide();
+    if (ok) {
+      P.lastGood = V.currentTime || 0;
+      if (!isLive(P.it)) { setPos(P.it, P.lastGood); }
+      if (o && o.mode !== 'plain') { LS.set('rt_seekmode', o.mode); }
+      if (o && o.attempt > 0 && o.wait) { LS.set('rt_relwait', Math.min(o.wait, 6000)); }
+    }
+    rtLog('salto-' + (ok ? 'ok' : 'fallo') + (o ? ' ' + o.mode + ' #' + o.attempt : ''));
+    if (P.preview) { return; }
+    paintBar(); uiAutoHide();
+  }
+  /* cerrar y volver a abrir el video empezando en el minuto t */
+  function openAt(t, why, attempt, nowait) {
+    if (!P) { return; }
+    attempt = attempt || 0;
+    var me = P, my = ++P.seekId, d = durOf();
     if (d) { t = Math.min(t, d - 10); }
     t = Math.max(0, t);
-    P.seekBusy = true; P.goalT = t; P.seekAt = new Date().getTime();
-    var cp = capGet();
-    rtLog('goto ' + Math.round(t) + ' ' + (why || '') + (inBuf(v, t) ? ' buf' : ''));
-    if (why === 'usuario' && cp && cp.range === false && vSrc().indexOf('.m3u8') < 0 && !P.rangeWarned && Math.abs(t - (v.currentTime || 0)) > 120) {
-      P.rangeWarned = true;
-      toast('Tu proveedor no deja saltar directo: la TV descarga hasta ese minuto. Prueba Ajustes, Modo de películas y series: Por partes (HLS)', 7000);
-    }
-    P.userPaused = false;
+    var mode = openMode(t);
+    if (attempt === 1 && mode !== 'plain') { mode = (mode === 'mo') ? 'meta' : (moOk() ? 'mo' : 'meta'); }
+    var wait = nowait ? 0 : (attempt === 0 ? LS.get('rt_relwait', 1500) : (attempt === 1 ? 3500 : 6000));
+    P.seekBusy = true; P.goalT = t; P.seekAt = nowMs(); P.waitTo = 0; P.userPaused = false; P.failT = null;
+    P.opening = { t: t, mode: mode, attempt: attempt, wait: wait, id: my, sought: false };
+    clearTimeout(P.stallT);
+    if (!P.preview) { spin(true); centerIcon(''); msg(''); paintBar(); }
+    if (t >= 20 && !isLive(P.it)) { setPos(P.it, t); }
+    rtLog('abrir ' + Math.round(t) + ' ' + mode + ' #' + attempt + ' espera=' + wait + ' (' + (why || '') + ')');
+    var v = vEl(); P.srcUrl = ''; clearVideo(v);
+    setTimeout(function () {
+      if (P !== me || P.seekId !== my) { return; }
+      var url = urlFor(P.it, P.fmt);
+      if (mode === 'mo') { setSrcMo(url, t); } else { setSrc(url); }
+      seekWatch(my, t, mode === 'plain' ? 15000 : 8000, function (reason) {
+        if (P !== me || P.seekId !== my) { return; }
+        rtLog('abrir-fallo ' + reason);
+        if (attempt < 2) { openAt(t, 'reintento', attempt + 1); return; }
+        openFailed(t);
+      });
+    }, wait);
+  }
+  function openFailed(t) {
+    P.seekBusy = false; P.goalT = null; P.opening = null; spin(false);
+    rtLog('abrir-imposible ' + Math.round(t));
+    if (P.preview) { return; }
+    P.failT = t;
+    msg('No cargó en ' + fmtTime(t) + '. OK: reintentar  ·  Ruedita: abrir en el reproductor de LG');
+    uiZone('bar');
+  }
+  function goTo(t, why) {
+    if (!P || !V) { return; }
+    var v = V, d = durOf(), c = v.currentTime || 0;
+    if (d) { t = Math.min(t, d - 10); }
+    t = Math.max(0, t);
+    P.failT = null; if (!P.preview) { msg(''); }
+    var cp = capGet(), noRange = !!(cp && cp.range === false && vSrc().indexOf('.m3u8') < 0);
+    var near = inBuf(v, t) || Math.abs(t - c) <= SEEK_NEAR;
+    if ((v.readyState || 0) < 2 || (why === 'inicio' && c > SEEK_NEAR)) { near = false; }
+    if (!isLive(P.it) && (P.opening || (!near && !noRange))) { openAt(t, why); return; }
+    var my = ++P.seekId;
+    P.seekBusy = true; P.goalT = t; P.seekAt = nowMs(); P.userPaused = false; P.waitTo = 0;
+    rtLog('salto ' + Math.round(t) + ' ' + (why || '') + (inBuf(v, t) ? ' buf' : '') + (noRange && !near ? ' sin-range' : ''));
     if (!P.preview) { spin(true); centerIcon(''); paintBar(); }
-    var far = !inBuf(v, t) && Math.abs(t - (v.currentTime || 0)) > 90 && !isLive(P.it) && P.it.t !== 'url';
-    if (far && !P.preview && why !== 'reabrir') {
-      if (cp && cp.hls && vSrc().indexOf('.m3u8') < 0 && !P.forceDirect) { rtLog('largo->hls'); reopenAt(t, 'hls'); return; }
-      if (cp && cp.range === false && vSrc().indexOf('.m3u8') < 0) { rtLog('largo-sin-range'); P.waitTo = t; }
+    if (noRange && !near) {
+      P.waitTo = t;
+      if (!P.rangeWarned) { P.rangeWarned = true; toast('Tu proveedor no deja saltar directo: la TV descarga hasta ese minuto. Prueba Ajustes, Modo de películas y series: Por partes (HLS)', 7000); }
     }
     try { v.currentTime = t; } catch (x) {}
     if (v.paused) { safePlay(v); }
-    var t0 = new Date().getTime(), kicked = false, reopened = (why === 'reabrir'), last = -1, okN = 0;
-    function done(ok) {
+    seekWatch(my, t, P.waitTo ? 300000 : 4000, function () {
       if (!P || P.seekId !== my) { return; }
-      P.seekBusy = false; P.goalT = null; P.waitTo = 0; spin(false);
-      if (ok) { P.lastGood = v.currentTime || t; setPos(P.it, P.lastGood); }
-      rtLog('goto-' + (ok ? 'ok' : 'sin-respuesta') + (kicked ? ' con-pausa' : ''));
-      paintBar(); uiAutoHide();
-    }
-    function check() {
-      if (!P || P.seekId !== my) { return; }
-      var c = v.currentTime || 0;
-      if (!v.paused && last >= 0 && c > last + 0.05 && Math.abs(c - t) < 40) { okN++; if (okN >= 2) { done(true); return; } }
-      else { okN = 0; }
-      last = c;
-      var el = new Date().getTime() - t0;
-      if (P.waitTo) {
-        /* el proveedor no deja saltar: la TV descarga hasta ese punto; se muestra el avance y no se toca nada */
-        if (el > 300000) { P.waitTo = 0; done(false); return; }
-        setTimeout(check, 500); return;
-      }
-      if (far && !reopened && !kicked && el > 4000 && !P.preview) {
-        /* salto largo trabado: cerrar la conexion, esperar a que el proveedor la libere y abrir en ese minuto */
-        reopened = true; rtLog('largo->reabrir'); reopenAt(t, 'direct'); return;
-      }
-      if (!kicked && el > 3000) {
-        kicked = true; rtLog('pausa-5s');
-        try { v.pause(); } catch (e) {}
-        setTimeout(function () {
-          if (!P || P.seekId !== my) { return; }
-          safePlay(v); t0 = new Date().getTime(); last = -1; okN = 0;
-          setTimeout(check, 400);
-        }, 5000);
-        return;
-      }
-      if (kicked && el > 8000) { done(false); return; }
-      setTimeout(check, 400);
-    }
-    setTimeout(check, 400);
-  }
-
-  function reopenAt(t, mode) {
-    if (!P || P.preview) { return; }
-    var my = ++P.seekId, me = P;
-    P.seekBusy = true; P.goalT = t; P.seekAt = new Date().getTime();
-    spin(true); paintBar();
-    try { setPos(P.it, t); } catch (e0) {}
-    try { V.pause(); while (V.firstChild) { V.removeChild(V.firstChild); } V.removeAttribute('src'); V.load(); } catch (e) {}
-    setTimeout(function () {
-      if (P !== me || P.seekId !== my) { return; }
-      if (mode === 'hls') { P.forceHls = true; } else { P.forceHls = false; }
-      P.reopenTo = t;
-      try { setSrc(urlFor(P.it, P.fmt), t); if (P.moStart) { P.reopenTo = 0; P.seekBusy = true; P.goalT = t; } } catch (e2) {}
-    }, 2500);
+      if (P.waitTo) { P.waitTo = 0; seekDone(my, false); return; }
+      rtLog('salto-trabado'); openAt(t, 'trabado');
+    });
   }
 
   /* elegir el minuto con las flechas (el video sigue mientras eliges) */
@@ -2580,7 +2640,7 @@
       return;
     }
     var p = Math.max(spinPct, Math.min(99, Math.max(pb, rs)));
-    if (p === spinPct && spinPct < 90) { p = spinPct + 0.5; }
+    if (p === spinPct && spinPct < 60) { p = spinPct + 0.3; }
     spinPct = p;
     var e = $('pPct'); if (e) { e.textContent = Math.floor(p) + '%'; }
   }
@@ -2616,8 +2676,27 @@
   }
   function posterHide() { var e = $('pPoster'); if (e) { e.style.display = 'none'; } }
 
+  /* iconos dibujados como vectores (se ven nitidos en la TV) */
+  var ICO = {
+    back: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
+    rst: 'M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z',
+    eps: 'M3 5h18v2.2H3zm0 5.9h18v2.2H3zm0 5.9h18V19H3z',
+    prev: 'M6 6h2v12H6zm3.5 6l8.5 6V6z',
+    next: 'M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z',
+    gear: 'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z',
+    play: 'M8 5v14l11-7z',
+    pause: 'M6 19h4V5H6v14zm8-14v14h4V5h-4z',
+    ok: 'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z'
+  };
+  function svgI(n, cls) { return '<svg class="ico' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24"><path d="' + ICO[n] + '"/></svg>'; }
+  function epName(it) {
+    var t = String(it.title || ''), sn = it.ser ? String(it.ser.name || '') : '';
+    if (sn && t.toLowerCase().indexOf(sn.toLowerCase()) === 0) { t = t.slice(sn.length); }
+    t = t.replace(/^[\s\-–:|.]+/, '').replace(/^S\d+\s*E\d+/i, '').replace(/^[\s\-–:|.]+/, '');
+    return t;
+  }
   function titleOf(it) {
-    if (it.t === 'episode' && it.ser) { return { a: it.ser.name, b: 'T' + it.season + ':E' + it.epnum + (it.title ? '  ' + it.title : '') }; }
+    if (it.t === 'episode' && it.ser) { var en = epName(it); return { a: it.ser.name, b: 'T' + it.season + ':E' + it.epnum + (en ? '  ' + en : '') }; }
     return { a: it.name || '', b: '' };
   }
 
@@ -2661,7 +2740,7 @@
     $('nNext').style.display = 'none';
     var top = $('nTopBtns'); top.innerHTML = '';
     function topBtn(cls, label, act) {
-      var b = mkdiv('ntb fz ' + cls, '<i></i>'); b._act = act; b._lbl = label;
+      var b = mkdiv('ntb fz ' + cls, svgI(cls.replace('t-', ''))); b._act = act; b._lbl = label;
       b._onFocus = function () { $('nTopLbl').textContent = label; };
       top.appendChild(b);
     }
@@ -2673,6 +2752,7 @@
       if (P.idx + 1 < P.list.length) { topBtn('t-next', 'SIGUIENTE EPISODIO', function () { nextInList(1); }); }
     }
     $('nTopLbl').textContent = '';
+    $('nPP').innerHTML = svgI('pause', 'i-pause') + svgI('play', 'i-play');
     $('nPP')._act = function () { if (P.scrub) { scrubCommit(); } else { togglePause(); } };
     buildChips();
     paintPP();
@@ -2684,7 +2764,7 @@
     row.innerHTML = '';
     var it = P.it, ti = trackInfo();
     function chip(label, sel, act, cls) {
-      var c = mkdiv('nch fz' + (sel ? ' sel' : '') + (cls ? ' ' + cls : ''), (sel ? '<i class="ok"></i>' : '') + '<span>' + esc(label) + '</span>');
+      var c = mkdiv('nch fz' + (sel ? ' sel' : '') + (cls ? ' ' + cls : ''), cls === 'c-gear' ? svgI('gear') : (sel ? svgI('ok', 'okI') : '') + '<span>' + esc(label) + '</span>');
       c._act = act; row.appendChild(c);
     }
     var names = ti.audio.length ? ti.audio : ['Original'], max = Math.min(names.length, 2);
@@ -2768,6 +2848,8 @@
   function togglePause() {
     var v = (P && !P.preview) ? V : null;
     if (!v || isLive(P.it)) { return; }
+    if (P.failT != null) { var ft = P.failT; P.failT = null; msg(''); openAt(ft, 'reintentar', 1); return; }
+    if (P.opening) { return; }
     if (P.seekBusy) { P.seekId++; P.seekBusy = false; P.goalT = null; spin(false); }
     if (v.paused) { P.userPaused = false; safePlay(v); centerIcon('play'); }
     else { P.userPaused = true; v.pause(); centerIcon('pause'); }
@@ -2781,6 +2863,7 @@
     try { if (!isLive(P.it) && V.currentTime > 5) { setPos(P.it, V.currentTime); } } catch (e) {}
     P.idx = n; P.it = P.list[n]; P.triedTs = false; P.fmt = liveFmt; P.forceDirect = false; P.forceHls = false;
     P.startPos = isLive(P.it) ? 0 : getPos(P.it); P.lastGood = 0; P.seekBusy = false; P.scrub = null; P.it._dur = P.it._dur || 0;
+    P.seekId++; P.opening = null; P.failT = null; msg('');
     startVideo();
     uiShow(true);
   }
@@ -2789,7 +2872,8 @@
     var rows = [];
     for (var i = 0; i < P.list.length; i++) {
       (function (idx, ep) {
-        rows.push({ label: 'Episodio ' + (ep.epnum || (idx + 1)) + (ep.title ? '  ·  ' + ep.title : ''), sel: idx === P.idx,
+        var en = epName(ep);
+        rows.push({ label: 'Episodio ' + (ep.epnum || (idx + 1)) + (en && !/^episodio\s*\d+$/i.test(en) ? '  ·  ' + en : ''), sel: idx === P.idx,
           value: idx === P.idx ? 'Viendo' : (getPos(ep) > 0 ? fmtTime(getPos(ep)) : ''),
           act: function () { closePop(); if (idx !== P.idx) { nextInList(idx - P.idx); } } });
       }(i, P.list[i]));
@@ -2956,7 +3040,7 @@
   function openLgPlayer() {
     if (!P) { return; }
     var it = P.it, url = urlFor(it, P.fmt), pos = 0;
-    try { pos = Math.floor(V.currentTime || 0); } catch (e) {}
+    try { pos = Math.floor((P && P.failT) || (P && P.seekBusy && P.goalT) || V.currentTime || 0); } catch (e) {}
     var payload = { payload: [{ fullPath: url, fileName: it.name || 'RissoTv', mediaType: 'VIDEO', deviceType: 'DMR',
       lastPlayPosition: pos > 20 ? pos : -1, artist: '', subtitle: '', album: '', thumbnail: it.icon || '',
       dlnaInfo: { flagVal: 4096, cleartextSize: '-1', contentLength: '-1', opVal: 1, protocolInfo: 'http-get:*:video/mp4:DLNA.ORG_OP=01;', duration: 0 } }] };
