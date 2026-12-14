@@ -1,0 +1,15 @@
+{
+  "id": "com.yarcotv.app",
+  "version": "1.0.0",
+  "vendor": "YarcoTV",
+  "type": "web",
+  "main": "index.html",
+  "title": "YarcoTV",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "resolution": "1920x1080",
+  "disallowScrollingInMainWindow": true,
+  "disableBackHistoryAPI": true,
+  "bgColor": "#000000",
+  "iconColor": "#000000"
+}
