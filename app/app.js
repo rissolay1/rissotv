@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.RT_VERSION || '0.9.10';
+  var VERSION = window.RT_VERSION || '0.9.11';
   var KEY = { BACK: 461, ESC: 27, BS: 8, DEL: 46, ENTER: 13, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19, STOP: 413, RW: 412, FF: 417,
     CHUP: 427, CHDN: 428 };
@@ -1799,12 +1799,41 @@
     }
     return 0;
   }
+  /* version.json: "latest" es la version nueva real. ("version" queda fija para que el arranque viejo no instale solo) */
+  function latestOf(info) { return info ? String(info.latest || info.version || '') : ''; }
+  /* al abrir la app: si hay version nueva, preguntar Instalar ahora / Mas tarde */
+  function startupUpdateCheck() {
+    xhrGet(UPD_BASE + 'version.json?t=' + new Date().getTime(), 8000, function (t) {
+      var info = null; try { info = JSON.parse(t); } catch (e) {}
+      var lv = latestOf(info);
+      if (!lv || verCmp(lv, VERSION) <= 0) { return; }
+      info.version = lv;
+      (function ask(n) {
+        if (screen === 'player' || popOpen || introOn) { if (n < 120) { setTimeout(function () { ask(n + 1); }, 5000); } return; }
+        showUpdatePrompt(info);
+      }(0));
+    }, function () {});
+  }
+  function showUpdatePrompt(info) {
+    openPopCustom('a', function (box) {
+      box.className = 'cfgbox updbox';
+      box.innerHTML = '<div class="updt">Hay una actualización disponible</div>' +
+        '<div class="updv">Versión ' + esc(info.version) + '   ·   tienes la ' + esc(VERSION) + '</div>' +
+        (info.notas ? '<div class="updn">' + esc(info.notas) + '</div>' : '') +
+        '<div class="updb"><div class="btn fz ub1">Instalar ahora</div><div class="btn fz ub2">Más tarde</div></div>';
+      var b1 = box.querySelector('.ub1'), b2 = box.querySelector('.ub2');
+      b1._act = function () { closePop(); downloadUpdate(info); };
+      b2._act = function () { closePop(); };
+      return b1;
+    });
+  }
   function checkUpdate() {
     openPop('Actualizaciones', [{ label: 'Buscando una versión nueva...', act: function () {} }]);
     xhrGet(UPD_BASE + 'version.json?t=' + new Date().getTime(), 8000, function (t) {
       var info = null; try { info = JSON.parse(t); } catch (e) {}
       closePop();
-      if (!info || !info.version) { openPop('Actualizaciones', [{ label: 'No se pudo leer la información de la versión', act: function () { closePop(); } }]); return; }
+      if (!info || !latestOf(info)) { openPop('Actualizaciones', [{ label: 'No se pudo leer la información de la versión', act: function () { closePop(); } }]); return; }
+      info.version = latestOf(info);
       if (verCmp(info.version, VERSION) <= 0) {
         openPop('Actualizaciones', [{ label: 'Ya tienes la versión más reciente', value: VERSION, act: function () { closePop(); } }]);
         return;
@@ -3515,6 +3544,7 @@
     $('app').style.display = 'block';
     setInterval(tickClock, 20000);
     if (!accts.length) { openLogin(); } else { openProfiles(); }
+    setTimeout(startupUpdateCheck, 2500);
     var nv = LS.get('rt_upd_new', null);
     if (nv) { LS.set('rt_upd_new', null); setTimeout(function () { toast('RissoTv se actualizo a la version ' + nv, 5000); }, 800); }
   }
