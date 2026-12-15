@@ -1,1 +1,1 @@
-{"version":"1.0.0","latest":"1.1.12","notas":"Vuelven todas las opciones de idioma y subtitulos (MKV por el servicio de la TV, MP4 directo). El idioma ya no cambia solo: solo cambia cuando tu eliges, y solo en ese video"}
+{"version": "1.0.0", "latest": "2.0.0", "notas": "YarcoTV 2: app nueva desde cero. Diseño nuevo, más rápida y fluida. Películas y series se abren solas de la mejor forma (si una no carga, prueba otra sin quedarse cargando). Canales: si un formato falla cambia solo al otro. Audio y subtítulos: eliges tú, en cada video; nunca cambian solos"}

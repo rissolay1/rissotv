@@ -1,68 +1,26 @@
 <div id="app">
-
-  <!-- LOGIN / CUENTAS -->
-  <div id="sLogin" class="screen">
-    <div class="brand big"><img src="logo.png" alt="YarcoTV"></div>
-    <div class="sub">Escribe los datos de tu proveedor (Xtream)</div>
-    <div class="form">
-      <div class="lbl">Servidor (ej: http://servidor.com:8080)</div>
-      <input id="iHost" type="text" class="inp fz" autocomplete="off" autocorrect="off" autocapitalize="off">
-      <div class="lbl">Usuario</div>
-      <input id="iUser" type="text" class="inp fz" autocomplete="off" autocorrect="off" autocapitalize="off">
-      <div class="lbl">Contrase&ntilde;a</div>
-      <input id="iPass" type="text" class="inp fz" autocomplete="off" autocorrect="off" autocapitalize="off">
-      <div id="bLogin" class="btn fz">Entrar</div><div id="bPhone" class="btn fz">Usar el celular (QR)</div>
-    </div>
-    <div class="saved">
-      <div class="lbl">Cuentas y listas guardadas</div>
-      <div id="savedList" class="sv"></div>
-    </div>
-    <div id="loginMsg" class="msg"></div>
+  <div id="sLogin" class="scr"></div>
+  <div id="sProf" class="scr"></div>
+  <div id="sMain" class="scr">
+    <div id="vw"></div>
+    <div id="navShade"></div>
+    <div id="nav"></div>
   </div>
-
-  <!-- PERFILES -->
-  <div id="sProfiles" class="screen">
-    <div class="brand big"><img src="logo.png" alt="YarcoTV"></div>
-    <div class="pftitle">&iquest;Qui&eacute;n est&aacute; viendo?</div>
-    <div id="pfRow"></div>
-    <div id="pfMsg" class="msg"></div>
-    <div class="pfhint">OK: entrar &nbsp;&nbsp; AMARILLO: editar perfil</div>
-  </div>
-
-  <!-- PRINCIPAL -->
-  <div id="sMain" class="screen">
-    <div id="bill"><div id="billBg"></div><div id="billShL"></div><div id="billShB"></div>
-      <div id="billInfo"><div id="billKind"></div><div id="billTitle"></div><div id="billMeta"></div><div id="billPlot"></div><div id="billBtns"></div></div>
+  <div id="sDet" class="scr"></div>
+  <div id="sPl" class="scr">
+    <div id="plTop"><div id="plTitle"></div><div id="plSub"></div></div>
+    <div id="plSpin"><div class="spin"></div><div id="plSpinTx"></div></div>
+    <div id="plMsg"></div>
+    <div id="plBot">
+      <div id="plBarW"><div id="plBar"><div id="plBuf"></div><div id="plFill"></div><div id="plKnob"></div></div>
+        <div id="plTip"></div></div>
+      <div id="plTimes"><span id="plT1"></span><span id="plT2"></span></div>
+      <div id="plBtns"></div>
     </div>
-    <div id="content" class="tsv"><div id="cRows"></div></div>
-    <div id="side"></div>
-    <div class="brand mini"><img src="logo.png" alt="YarcoTV"></div>
-    <div id="clock"></div>
+    <div id="plLive"></div>
+    <div id="plNext"></div>
+    <div id="plSide"></div>
   </div>
-
-  <div id="pop"><div id="popBox"></div></div>
-  <div id="toast" class="toast"></div>
-</div>
-
-<video id="pv"></video>
-
-
-<!-- REPRODUCTOR (fuera de #app para que el video no se escale) -->
-<div id="sPlayer">
-  <div id="pOver">
-    <div id="pPoster"></div>
-    
-    <div id="nUi">
-      <div id="nShadeT"></div><div id="nShadeB"></div>
-      <div id="nTopBtns"></div><div id="nTopLbl"></div>
-      <div id="nHead"><div id="nTitle"></div><div id="nSub"></div></div>
-      <div id="nPP" class="fz"><i></i></div>
-      <div id="nBarRow"><div id="nTime1"></div><div id="nTip"><div id="nTipImg"></div><div id="nTipT"></div></div><div id="nTrack"><div id="nBuf"></div><div id="nFill"></div><div id="nKnob"></div></div><div id="nRemain"></div></div>
-      <div id="nChips"></div>
-    </div>
-    <div id="nNext"></div>
-    <div id="pSpin"></div><div id="pPct"></div><div id="pIco"></div>
-    <div id="pMsg"></div><div id="pDbg"></div>
-    <div id="ppop"><div id="ppopBox"></div></div>
-  </div>
+  <div id="pop"></div>
+  <div id="toast"></div>
 </div>
