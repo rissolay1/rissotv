@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.1.11';
+  var VERSION = '1.1.12';
   var KEY = { BACK: 461, ESC: 27, BS: 8, DEL: 46, ENTER: 13, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19, STOP: 413, RW: 412, FF: 417,
     CHUP: 427, CHDN: 428 };
@@ -2028,9 +2028,9 @@
           a: function () { LS.set('rt_proxy', LS.get('rt_proxy', true) === false); if (!PX.ok) { toast('Proxy: ' + PX.why, 5000); } } },
         { l: 'Formato de canales en vivo', d: 'Si un canal no abre, prueba el otro formato',
           v: function () { return liveFmt === 'm3u8' ? 'HLS (m3u8)' : 'TS'; }, a: function () { liveFmt = (liveFmt === 'm3u8') ? 'ts' : 'm3u8'; LS.set('tl_fmt', liveFmt); } },
-        { l: 'Idioma preferido', d: 'Se elige solo al reproducir, si el video lo trae',
-          v: function () { var p = LS.get('rt_lang', { a: '', s: '' }); return p.a || 'Original'; },
-          a: function () { var p = LS.get('rt_lang', { a: '', s: '' }); p.a = ''; p.s = ''; LS.set('rt_lang', p); toast('Se usará el idioma original del video'); } }
+        { l: 'Idioma de los videos', d: 'Nada cambia solo: elige el audio y los subtítulos en cada video',
+          v: function () { return 'Original del video'; },
+          a: function () { LS.set('rt_lang', { a: '', s: '' }); LS.set('yt_aud', {}); toast('Cada video empieza en su idioma original y sin subtítulos; solo cambia cuando tú eliges'); } }
       ]],
       ['CONTENIDO', [
         { l: 'Imágenes y carátulas', d: 'Desactívalas si tu internet es lento',
@@ -2350,7 +2350,13 @@
   function pxBadKey() { return 'rt_pxbad_' + (acct ? acct.host : '') + (P && serIt(P.it) ? '_s' : ''); }
   /* peliculas y series en modo normal: se empieza DIRECTO al proveedor (rapido, como iba hasta la 1.1.8);
      el proxy solo se usa como respaldo dentro del mismo video si directo no carga (pxAltTry pone P.pxYes) */
-  function pxSkip() { return !!(P && !isLive(P.it) && (P.noPx || !P.pxYes)); }
+  function pxSkip() {
+    if (!P || isLive(P.it)) { return false; }
+    if (P.noPx) { return true; }
+    if (P.pxYes) { return false; }
+    /* MKV: por el servicio de la TV, que lee sus idiomas y subtitulos (webOS 2 no los informa) y deja activarlos */
+    return !/^(mkv|webm)$/i.test(String((P.it && P.it.ext) || ''));
+  }
   (function () { try { var k, i, del = []; for (i = 0; i < localStorage.length; i++) { k = localStorage.key(i); if (k && k.indexOf('rt_pxbad_') === 0) { del.push(k); } } for (i = 0; i < del.length; i++) { localStorage.removeItem(del[i]); } } catch (e) {} }());
   /* el video no cargo por una via: se prueba la otra (proxy <-> directo) una vez por titulo antes de rendirse */
   function pxAltTry(t, why) {
@@ -2905,8 +2911,13 @@
   /* audio preferido por serie (o por pelicula) */
   function audKey(it) { return it ? flKeyOf(it) : ''; }
   /* solo el idioma que el usuario eligio para ESTA pelicula o ESTA serie; nunca el de otros titulos */
-  function audPref(it) { var o = LS.get('yt_aud', {}); return (it && o[audKey(it)]) || ''; }
-  function audSave(it, name) {
+  /* idioma y subtitulos elegidos por el usuario en ESTE video (se mantienen al adelantar o reabrir el mismo video;
+     el siguiente video o capitulo empieza con su idioma original y sin subtitulos) */
+  function langGet() { return (P && P.lang && P.lang.it === P.it) ? { a: P.lang.a, s: P.lang.s } : { a: '', s: '' }; }
+  function langSet(o) { if (P) { P.lang = { it: P.it, a: (o && o.a) || '', s: (o && o.s) || '' }; } }
+  function audPref(it) { return (P && P.lang && P.lang.it === it && P.lang.a) || ''; }
+  function audSave(it, name) { if (P && P.it === it && name) { var o = langGet(); o.a = name; langSet(o); } }
+  function audSaveOld(it, name) {
     if (!it || !name) { return; }
     var o = LS.get('yt_aud', {}), n = 0, k; o[audKey(it)] = name;
     for (k in o) { if (o.hasOwnProperty(k)) { n++; } }
@@ -3415,14 +3426,14 @@
     var pm = pxMkv();
     if (pm) {
       /* MKV por el proxy: se vuelve a abrir en el mismo minuto con la pista elegida (o sin ninguna) */
-      var po2 = LS.get('rt_lang', { a: '', s: '' }); po2.s = on ? 'si' : ''; LS.set('rt_lang', po2);
+      var po2 = langGet(); po2.s = on ? 'si' : ''; langSet(po2);
       if (on && !pm.subs.length) { toast('Este video no trae subtítulos'); return; }
       var want = on ? bestSub(pm.subs) : -1;
       if (want !== P.sk) { P.sk = want; var at = (P.seekBusy && P.goalT != null) ? P.goalT : ctv(); openAt(at, 'subtitulos'); }
       return;
     }
     var ti = trackInfo(), q, best = 0, nm;
-    if (!on) { var po = LS.get('rt_lang', { a: '', s: '' }); po.s = ''; LS.set('rt_lang', po); WT.sSel = -1; subsOffNow(); subsEnforceSoon(); }
+    if (!on) { var po = langGet(); po.s = ''; langSet(po); WT.sSel = -1; subsOffNow(); subsEnforceSoon(); }
     if (!ti.nSubs) { if (on) { toast('Este video no trae subtítulos'); } return; }
     for (q = 0; q < ti.nSubs; q++) {
       nm = WT.subs.length ? WT.subs[q] : langName(ti.tt[q].language || ti.tt[q].label, q, 's');
@@ -3432,7 +3443,7 @@
     else if (ti.tt) {
       for (q = 0; q < ti.tt.length; q++) { ti.tt[q].mode = (on && q === best) ? 'showing' : 'disabled'; }
       if (on) { subsOnAllowed(); }
-      var pp = LS.get('rt_lang', { a: '', s: '' }); pp.s = on ? 'si' : ''; LS.set('rt_lang', pp);
+      var pp = langGet(); pp.s = on ? 'si' : ''; langSet(pp);
     }
   }
 
@@ -3572,7 +3583,7 @@
     try { if (!isLive(P.it) && ctv() > 5) { setPos(P.it, ctv()); } } catch (e) {}
     P.idx = n; P.it = P.list[n]; P.triedTs = false; P.fmt = liveFmt; P.forceDirect = false; P.forceHls = false;
     P.startPos = isLive(P.it) ? 0 : getPos(P.it); P.lastGood = 0; P.seekBusy = false; P.scrub = null; P.it._dur = P.it._dur || 0;
-    P.seekId++; P.opening = null; P.failT = null; P.pxInfo = null; P.pxRaw = ''; msg('');
+    P.seekId++; P.opening = null; P.failT = null; P.pxInfo = null; P.pxRaw = ''; P.sk = null; msg('');
     startVideo();
     uiShow(true);
   }
@@ -3696,7 +3707,7 @@
       var id = V && V.mediaId;
       if (id) {
         clearInterval(WT.poll); WT.mid = id;
-        if (!LS.get('rt_lang', { a: '', s: '' }).s) { luna('luna://com.webos.media/setSubtitleEnable', { enable: false, mediaId: id }); }
+        if (!langGet().s) { luna('luna://com.webos.media/setSubtitleEnable', { enable: false, mediaId: id }); }
         WT.br = luna('luna://com.webos.media/subscribe', { mediaId: id, subscribe: true }, onMediaMsg);
       } else if (tries > 150) { clearInterval(WT.poll); WT.why = 'la TV no dio identificador del video'; }
     }, 100);
@@ -3731,7 +3742,7 @@
   }
   /* indice del subtitulo preferido: el mismo idioma que se eligio, si no espanol, si no el primero */
   function subsPrefIdx() {
-    var s = LS.get('rt_lang', { a: '', s: '' }).s, i;
+    var s = langGet().s, i;
     if (!s || !WT.subs.length) { return -1; }
     for (i = 0; i < WT.subs.length; i++) { if (WT.subs[i] === s) { return i; } }
     for (i = 0; i < WT.subs.length; i++) { if (/espa/i.test(WT.subs[i])) { return i; } }
@@ -3746,7 +3757,7 @@
     var i, tt = V && V.textTracks, mk = !!pxMkv();
     if (WT.got) {
       var pa = audPref(P.it);
-      if (pa) { for (i = 0; i < WT.audio.length; i++) { if (WT.audio[i] === pa) { if (i !== WT.aSel) { selAudio(i, true); } break; } } }
+      if (pa && P.audFixId !== P.seekId) { for (i = 0; i < WT.audio.length; i++) { if (WT.audio[i] === pa) { if (i !== WT.aSel) { P.audFixId = P.seekId; selAudio(i, true); } break; } } }
       var si = mk ? -1 : subsPrefIdx();
       if (si >= 0) { if (force || si !== WT.sSel) { selSub(si, true); } }
       else if (!subsWanted()) { subsOffNow(); }
@@ -3766,7 +3777,7 @@
     try { at[k].enabled = true; } catch (e) {}
     for (var j = 0; j < at.length; j++) { if (j !== k) { try { at[j].enabled = false; } catch (e2) {} } }
     if (WT.mid) { luna('luna://com.webos.media/selectTrack', { type: 'audio', index: k, mediaId: WT.mid }); }
-    var p = LS.get('rt_lang', { a: '', s: '' }); p.a = langName(at[k].language || at[k].label, k, 'a'); LS.set('rt_lang', p);
+    var p = langGet(); p.a = langName(at[k].language || at[k].label, k, 'a'); langSet(p);
     if (P) { audSave(P.it, p.a); }
     nudge();
     toast('Audio: ' + p.a);
@@ -3783,9 +3794,9 @@
     if (WT.mid) { luna('luna://com.webos.media/selectTrack', { type: 'audio', index: i, mediaId: WT.mid }); }
     var at2 = V && V.audioTracks; if (at2 && at2.length > i) { try { at2[i].enabled = true; } catch (e) {} for (var j = 0; j < at2.length; j++) { if (j !== i) { try { at2[j].enabled = false; } catch (e2) {} } } }
     if (!auto) { nudge(); toast('Audio: ' + (WT.audio[i] || '')); }
-    if (!auto) { var p = LS.get('rt_lang', { a: '', s: '' }); p.a = WT.audio[i] || ''; LS.set('rt_lang', p); if (P) { audSave(P.it, WT.audio[i]); } }
+    if (!auto) { var p = langGet(); p.a = WT.audio[i] || ''; langSet(p); if (P) { audSave(P.it, WT.audio[i]); } }
   }
-  function subsWanted() { return !!LS.get('rt_lang', { a: '', s: '' }).s; }
+  function subsWanted() { return !!langGet().s; }
   /* apaga los subtitulos por todos los caminos: pistas del navegador, capa de texto y reproductor de la TV */
   function subsOffNow() {
     var tt = V && V.textTracks;
@@ -3817,7 +3828,7 @@
         luna('luna://com.webos.media/selectTrack', { type: 'text', index: i, mediaId: WT.mid });
       }
     }
-    if (!auto) { var p = LS.get('rt_lang', { a: '', s: '' }); p.s = i < 0 ? '' : (WT.subs[i] || ''); LS.set('rt_lang', p); }
+    if (!auto) { var p = langGet(); p.s = i < 0 ? '' : (WT.subs[i] || ''); langSet(p); }
   }
 
   /* reproductor propio de la TV: trae su menu de audio y subtitulos */
@@ -3925,7 +3936,7 @@
       if (pmc) { nSubs = pmc.subs.length; subsOn = P.sk >= 0; }
       group('Subtítulos', ['Desactivados', 'Activados'], subsOn ? 1 : 0, function (k) {
         if (pxMkv()) { chooseSubs(!!k); toast(k ? (nSubs ? 'Subtítulos activados' : 'Este video no trae subtítulos') : 'Subtítulos desactivados', 3000); return; }
-        if (!k) { var po = LS.get('rt_lang', { a: '', s: '' }); po.s = ''; LS.set('rt_lang', po); WT.sSel = -1; subsOffNow(); subsEnforceSoon(); }
+        if (!k) { var po = langGet(); po.s = ''; langSet(po); WT.sSel = -1; subsOffNow(); subsEnforceSoon(); }
         if (!nSubs) { if (k) { toast('Este video no trae subtítulos'); } else { toast('Subtítulos desactivados. Si siguen saliendo, vienen grabados en la imagen del video', 5000); } return; }
         var best = 0, q, nm;
         for (q = 0; q < nSubs; q++) {
@@ -3933,7 +3944,7 @@
           if (/espa/i.test(nm)) { best = q; break; }
         }
         if (WT.subs.length) { selSub(k ? best : -1); }
-        else { for (q = 0; q < tt.length; q++) { tt[q].mode = (k && q === best) ? 'showing' : 'disabled'; } var pp = LS.get('rt_lang', { a: '', s: '' }); pp.s = k ? 'si' : ''; LS.set('rt_lang', pp); }
+        else { for (q = 0; q < tt.length; q++) { tt[q].mode = (k && q === best) ? 'showing' : 'disabled'; } var pp = langGet(); pp.s = k ? 'si' : ''; langSet(pp); }
         if (WT.mid && !WT.subs.length) { luna('luna://com.webos.media/setSubtitleEnable', { enable: !!k, mediaId: WT.mid }); }
         toast(k ? 'Subtítulos activados' : 'Subtítulos desactivados. Si siguen saliendo, vienen grabados en la imagen del video', 5000);
       }, nSubs ? '' : (!P ? 'inicia el video primero' : (wait ? 'leyendo el video...' : 'si ves subtítulos, vienen grabados en la imagen y no se pueden quitar')));
