@@ -1,4 +1,4 @@
-/* YarcoTV 3.0.3 — interfaz basada en XUPER-HYDRA-PORT-WEBOS de cristianco7 (MIT, ver THIRD_PARTY.txt). */
+/* YarcoTV 3.0.4 — interfaz basada en XUPER-HYDRA-PORT-WEBOS de cristianco7 (MIT, ver THIRD_PARTY.txt). */
 
 if (typeof Symbol === 'undefined') {
   window.Symbol = Symbol = function (desc) { return '__sym_' + (desc || '') + '_' + Math.random(); };
@@ -108,7 +108,7 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
 /* YarcoTV: en webOS 2 el centrado con translate(-50%) falla y los avisos quedan
    abajo a la derecha. Al abrirse un aviso se centra midiendo su tamaño real. */
 (function () {
-  var SEL = ".dialog-update-box,.dialog-telegram-box,.don-box,.dialog-addons-box,.dialog-url-kb-box";
+  var SEL = ".dialog-playsettings-box,.dialog-update-box,.dialog-telegram-box,.don-box,.dialog-addons-box,.dialog-url-kb-box";
   function center(ov) {
     var b = ov && ov.querySelector ? ov.querySelector(SEL) : null;
     if (!b) return;
@@ -141,7 +141,70 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
             if (p.classList && p.classList.contains("is-active") && p.querySelector(SEL)) { center(p); break; }
         }
       }
-    }).observe(document.body, { attributes: !0, attributeFilter: ["class"], childList: !0, characterData: !0, subtree: !0 });
+    }).observe(document.body, { attributes: !0, attributeFilter: ["class"], subtree: !0 });
+  }
+  if (document.body) start();
+  else document.addEventListener("DOMContentLoaded", start);
+})();
+/* YarcoTV: carátulas completas y sin estirar. El navegador de webOS 2 no conoce
+   object-fit; ahí la imagen se pinta como fondo del contenedor con el ajuste correcto.
+   En las tarjetas anchas (bento) la carátula va completa al centro sobre una copia
+   ampliada y oscurecida de sí misma, para no dejar franjas vacías. */
+(function () {
+  var st = document.documentElement.style;
+  var noFit = window.RT_FORCE_OFPOLY || !("objectFit" in st || "webkitObjectFit" in st);
+  var RULES = [
+    [".bento-img", "bento"],
+    [".poster .p-img, .history-poster, .section-explorer-card .p-img", "contain"],
+    [".detail-player-poster, .pe-thumb img", "cover"]
+  ];
+  function fitOf(img) {
+    var m = img.matches || img.webkitMatchesSelector;
+    if (!m) return "";
+    for (var i = 0; i < RULES.length; i++) if (m.call(img, RULES[i][0])) return RULES[i][1];
+    return "";
+  }
+  function setI(el, k, v) { try { el.style.setProperty(k, v, "important"); } catch (e) {} }
+  function fix(img) {
+    if (!img || img.tagName !== "IMG") return;
+    var fit = fitOf(img), src = img.getAttribute("src") || "";
+    if (!fit || (!noFit && fit !== "bento")) return;
+    if (!src || /^data:/.test(src) || img._ofSrc === src) return;
+    var box = img.parentNode;
+    if (!box || !box.style) return;
+    img._ofSrc = src;
+    var u = 'url("' + src.replace(/"/g, "%22") + '")';
+    if (fit === "bento") {
+      setI(box, "background-image", u + ", linear-gradient(rgba(8,8,10,0.72), rgba(8,8,10,0.72)), " + u);
+      setI(box, "background-size", "contain, cover, cover");
+      setI(box, "-webkit-background-size", "contain, cover, cover");
+    } else {
+      setI(box, "background-image", u);
+      setI(box, "background-size", fit);
+      setI(box, "-webkit-background-size", fit);
+    }
+    setI(box, "background-position", "center");
+    setI(box, "background-repeat", "no-repeat");
+    if (fit !== "cover") setI(box, "background-color", "#101114");
+    setI(img, "visibility", "hidden");
+  }
+  function scan(root) {
+    if (!root || root.nodeType !== 1) return;
+    if (root.tagName === "IMG") return fix(root);
+    var list = root.getElementsByTagName("img");
+    for (var i = 0; i < list.length; i++) fix(list[i]);
+  }
+  var MO = window.MutationObserver || window.WebKitMutationObserver;
+  function start() {
+    scan(document.body);
+    if (!MO) return;
+    new MO(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var m = muts[i];
+        if (m.type === "attributes") fix(m.target);
+        else for (var j = 0; j < m.addedNodes.length; j++) scan(m.addedNodes[j]);
+      }
+    }).observe(document.body, { attributes: !0, attributeFilter: ["src"], childList: !0, subtree: !0 });
   }
   if (document.body) start();
   else document.addEventListener("DOMContentLoaded", start);
@@ -1870,6 +1933,10 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
         (X.focus && X.focus.classList.remove("is-focused"),
           (X.focus = e),
           e.classList.add("is-focused"),
+          (function () {
+            var spf = document.getElementById("screen-player");
+            spf && spf.classList.toggle("is-mini-focus", !!(e.classList && e.classList.contains("detail-player")));
+          })(),
           e._onFocus && e._onFocus(),
           Nn());
         var i = t("home-tabs");
@@ -2284,6 +2351,7 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
       var r = t("screen-player");
       (r && (r.classList.remove("is-mini"), r.classList.remove("is-active")),
         zr(),
+        xStopPreviewFlag(),
         Yi++,
         (pn = []),
         Bi && (Bi.innerHTML = ""));
@@ -4318,6 +4386,11 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
       showLoadedChannels(list, e);
     });
   }
+  /* YarcoTV: en TVs antiguas, miles de filas de canales vuelven lenta toda la app.
+     "Todos" se queda en los primeros 1000; cada categoría trae los suyos completos. */
+  function xLiveCapped() {
+    return /(^| )lite( |$)/.test(document.documentElement.className) && F.length >= 1000;
+  }
   function Gt(e, t, force) {
     var a = e || "all";
     if (force || !At || Pt !== a) {
@@ -4356,7 +4429,7 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
               if (!o) {
                 fails = 0;
                 var isFirstPage = 1 === n,
-                  isLastPage = !(s && s.hasMore && l.length);
+                  isLastPage = !(s && s.hasMore && l.length) || xLiveCapped();
                 ((Et = !0),
                   !liveChannelRestored &&
                   restoreLiveChannel() &&
@@ -4407,7 +4480,7 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
                         });
                     })(),
                     t && t(o, s)),
-                  !o && s && s.hasMore && l.length)
+                  !o && s && s.hasMore && l.length && !xLiveCapped())
               )
                 return (n++, void setTimeout(e, 25));
               /* Página intermedia que falló: reintentarla antes de rendirse.
@@ -6849,6 +6922,39 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
     }
     return u;
   }
+  /* YarcoTV: vista previa automática (sin sonido) en el recuadro de la carátula.
+     "Ver en grande" sigue desde el mismo punto sin volver a cargar. */
+  var xPreviewing = !1,
+    xPreviewTimer = null;
+  function xStopPreviewFlag() {
+    xPreviewing = !1;
+    try { xe && (xe.muted = !1); } catch (e) { }
+    var sp = t("screen-player");
+    sp && sp.classList.remove("is-preview");
+  }
+  function xDetailPreview(item) {
+    xPreviewTimer && clearTimeout(xPreviewTimer);
+    xPreviewTimer = setTimeout(function () {
+      xPreviewTimer = null;
+      if ("detail" !== X.screen || X.detail !== item || !item) return;
+      if (xe && xe.src && X.playerItem === item) return;
+      Ce || lr();
+      if (!xe) return;
+      X.playerMode = "vod";
+      vodUserPaused = !1;
+      X.playerItem !== item && _n();
+      X.playerItem = item;
+      X.playerEpisode = X.detailEpisode || null;
+      xn(item);
+      X.playerReturn = { screen: "detail", focus: X.focus };
+      xPreviewing = !0;
+      try { xe.muted = !0; } catch (e) { }
+      var sp = t("screen-player");
+      sp && (sp.classList.add("is-mini"), sp.classList.add("is-active"), sp.classList.add("is-preview"));
+      Ce.classList.add("is-vod");
+      Jr(item, X.playerEpisode);
+    }, 1800);
+  }
   function ba(e) {
     if (
       (setResumePosition(0, null),
@@ -6873,8 +6979,10 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
       lt("detail"),
       Ce || lr());
     zr();
+    xStopPreviewFlag();
     var screenPlayer = t("screen-player");
     screenPlayer && (screenPlayer.classList.remove("is-mini"), screenPlayer.classList.remove("is-active"));
+    xDetailPreview(e);
     var n = le ? le.querySelector(".focusable") : null;
     if (!n && de) n = de.querySelector(".focusable");
     (n && rt(n),
@@ -10567,8 +10675,8 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
         localStorage.setItem("yarco_fluido_302", "1");
       }
     } catch (x0) { }
-    var legacyDef = !1;
-    try { legacyDef = xIsLegacyTv(); } catch (x1) { }
+    /* YarcoTV: Modo Fluido por defecto en todas las TVs (Normal no abre en webOS 2) */
+    var legacyDef = !0;
     if (legacyDef && !(t && Cn.hasOwnProperty(t) && !1 === Cn[t])) {
       X.streamMode = "smooth";
       xSmoothReason = t && Cn[t] ? "manual" : "auto_error";
@@ -13465,7 +13573,7 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
     }
   }
   function zr(skipAbort) {
-    (Lr(), "vod" === X.playerMode && xe) &&
+    (Lr(), "vod" === X.playerMode && xe && !xPreviewing) &&
       sn(
         br ? Cr + (xe.currentTime || 0) : xe.currentTime || 0,
         xe && isFinite(xe.duration) && xe.duration > 0
@@ -14825,6 +14933,8 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
     }
   }
   function Kr(e, a) {
+    xPreviewTimer && (clearTimeout(xPreviewTimer), (xPreviewTimer = null));
+    xStopPreviewFlag();
     Ce || lr();
     if (X.channelsOpen || (Se && Se.classList.contains("is-active"))) {
       ro();
@@ -14856,6 +14966,8 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
         : (showLoadingBackdrop(X.playerItem, "Cargando " + ((X.playerItem && X.playerItem.title) || "") + "…"), Jr(X.playerItem, X.playerEpisode)));
   }
   function Yr(e, t, a) {
+    xPreviewTimer && (clearTimeout(xPreviewTimer), (xPreviewTimer = null));
+    xStopPreviewFlag();
     /* Cambiar de capítulo por esta ruta no pasa siempre por Qr(): se descarta
        aquí la posición heredada del capítulo anterior. */
     resetResumeForEpisode(a);

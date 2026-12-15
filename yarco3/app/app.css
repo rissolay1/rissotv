@@ -14690,6 +14690,114 @@ body.is-focused {
 
 
 
+/* YarcoTV: el mini reproductor de la carátula va encima del recuadro (antes quedaba
+   tapado por la carátula) y reproduce la vista previa. */
+#screen-player.is-mini {
+  z-index: 60 !important;
+  pointer-events: none !important;
+}
+#screen-player.is-mini .player-stage {
+  left: 1120px !important;
+  top: 36px !important;
+  width: 720px !important;
+  height: 405px !important;
+  border-radius: 20px;
+  pointer-events: none !important;
+}
+#screen-player.is-mini .player-frame,
+#screen-player.is-mini .player-video {
+  width: 720px !important;
+  height: 405px !important;
+}
+#screen-player.is-mini.is-mini-focus .player-stage {
+  box-shadow: 0 0 0 4px #e50914, 0 20px 50px rgba(0,0,0,0.9) !important;
+}
+#screen-player.is-mini .player-stage::after {
+  content: "OK  \25B6  Ver en grande";
+  position: absolute;
+  right: 18px;
+  bottom: 16px;
+  padding: 8px 18px;
+  border-radius: 20px;
+  background: rgba(10, 10, 10, 0.8);
+  color: #fff;
+  font-size: 20px;
+  font-weight: 700;
+  z-index: 30;
+}
+
+/* YarcoTV: "Ajuste de reproducir" en webOS 2. Con flex:1 el cuerpo medía 0 de alto
+   en ese navegador y las filas de Audio y Subtítulo quedaban escondidas debajo del
+   título. Además todo más grande para leerlo desde el sillón. */
+.dialog-playsettings-box {
+  width: 1500px !important;
+  max-width: 1760px !important;
+  max-height: 1000px !important;
+}
+.dps-body {
+  -webkit-box-flex: 0 !important;
+  -webkit-flex: 0 1 auto !important;
+  flex: 0 1 auto !important;
+  max-height: 780px !important;
+  padding: 34px 56px 30px !important;
+}
+.dps-header {
+  height: 96px !important;
+  line-height: 96px !important;
+  font-size: 42px !important;
+}
+.dps-row, #dps-row-audio, #dps-row-quality, #dps-row-switch, #dps-row-lang, #dps-row-size, #dps-row-style, #dps-row-bg {
+  min-height: 72px !important;
+  margin-bottom: 26px !important;
+}
+.dps-label {
+  width: 230px !important;
+  min-width: 230px !important;
+  font-size: 32px !important;
+}
+.dps-options {
+  -webkit-flex: 1 1 auto !important;
+  flex: 1 1 auto !important;
+}
+.dps-btn {
+  min-width: 140px !important;
+  height: 66px !important;
+  line-height: 64px !important;
+  font-size: 29px !important;
+  padding: 0 28px !important;
+  margin: 6px 14px 6px 0 !important;
+}
+.dps-switch {
+  height: 60px !important;
+  font-size: 28px !important;
+}
+.dps-exit-btn {
+  height: 66px !important;
+  line-height: 64px !important;
+  font-size: 29px !important;
+  padding: 0 44px !important;
+}
+.dps-empty-note {
+  font-size: 26px !important;
+}
+
+/* YarcoTV: las carátulas se ven completas y sin estirar (antes se recortaban o
+   se deformaban según el tamaño de la tarjeta). */
+.poster .p-img, .bento-img, .history-poster, .section-explorer-card .p-img, .detail-grid .poster .p-img {
+  object-fit: contain !important;
+  background-color: #101114 !important;
+}
+
+/* YarcoTV: TVs antiguas (sin GPU para efectos): fuera sombras grandes y degradados
+   animados, que hacían lenta la interfaz. El foco se sigue marcando. */
+html.lite *:not(.is-focused) {
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+html.lite .is-focused {
+  box-shadow: 0 0 0 3px #ffffff !important;
+}
+
 /* YarcoTV: gap de flexbox imitado con márgenes en TVs antiguas */
 html.no-fgap .psv-header-tips > * + * { margin-left: 10px }
 html.no-fgap .psv-tip-pill > * + * { margin-left: 6px }
