@@ -1,4 +1,4 @@
-/* YarcoTV 3.0.2 — interfaz basada en XUPER-HYDRA-PORT-WEBOS de cristianco7 (MIT, ver THIRD_PARTY.txt). */
+/* YarcoTV 3.0.3 — interfaz basada en XUPER-HYDRA-PORT-WEBOS de cristianco7 (MIT, ver THIRD_PARTY.txt). */
 
 if (typeof Symbol === 'undefined') {
   window.Symbol = Symbol = function (desc) { return '__sym_' + (desc || '') + '_' + Math.random(); };
@@ -2319,6 +2319,7 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
                           : X.vodInfobarVisible
                             ? fi()
                             : (function () {
+                              var retItem = "vod" === X.playerMode ? X.playerItem : null;
                               (ui(), fi(), closeTelemetryHud());
                               var e = X.playerReturn;
                               if (e && "detail" === e.screen) {
@@ -2365,6 +2366,9 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
                                       e && e.focus && at(e.focus)
                                         ? rt(e.focus)
                                         : Ue[X.tab] && rt(Ue[X.tab])));
+                                /* YarcoTV: al salir de una película o serie se vuelve a su carátula */
+                                if (retItem && !(e && "search" === e.screen))
+                                  try { ba(retItem); } catch (errDet) { }
                               }
                             })());
           if ("detail" !== X.screen) {
@@ -2804,6 +2808,9 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
             if (38 === t || 40 === t)
               return (Ur(!1), void (e.preventDefault && e.preventDefault()));
           }
+          /* YarcoTV: con la barra oculta, el primer toque solo la muestra */
+          if ((37 === t || 39 === t) && !X.infobar && !Er)
+            return (pi(), void (e.preventDefault && e.preventDefault()));
           if (37 === t)
             return (li(-10), void (e.preventDefault && e.preventDefault()));
           if (39 === t)
@@ -10050,6 +10057,12 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
   function oi(e, t) {
     if (Ae && De && Oe) {
       Ye && (e = Ze);
+      /* mientras se acumulan saltos, la barra muestra el destino y no la posición vieja */
+      if (!Ye && Er && Ir && xe) {
+        var dTot = Hr();
+        e = Math.max(0, Vr() + Ir);
+        dTot > 0 && e > dTot - 2 && (e = Math.max(0, dTot - 2));
+      }
       var a = ii(t);
       if (
         (!a &&
@@ -10533,12 +10546,7 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
      la app no debe cambiarlo sola. Reportado en webOS 22: la película arrancaba
      en Normal, el rescate la pasaba a Fluido y ahí quedaba en negro. */
   function xSmoothAutoAllowed() {
-    if (xSmoothAutoBlocked()) return !1;
-    try {
-      return xIsLegacyTv();
-    } catch (e) {
-      return !1;
-    }
+    return !xSmoothAutoBlocked();
   }
   function Sn(e) {
     if (!e) return "";
@@ -10552,6 +10560,20 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
   }
   function xn(e) {
     var t = Sn(e);
+    try {
+      if (!localStorage.getItem("yarco_fluido_302")) {
+        for (var ck in Cn) Cn.hasOwnProperty(ck) && !1 === Cn[ck] && delete Cn[ck];
+        xSaveStreamModes();
+        localStorage.setItem("yarco_fluido_302", "1");
+      }
+    } catch (x0) { }
+    var legacyDef = !1;
+    try { legacyDef = xIsLegacyTv(); } catch (x1) { }
+    if (legacyDef && !(t && Cn.hasOwnProperty(t) && !1 === Cn[t])) {
+      X.streamMode = "smooth";
+      xSmoothReason = t && Cn[t] ? "manual" : "auto_error";
+      return;
+    }
     t && Cn.hasOwnProperty(t)
       ? ((X.streamMode = Cn[t] ? "smooth" : "normal"),
         (xSmoothReason = Cn[t] ? "manual" : ""))
@@ -10630,13 +10652,13 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
       : /^(?:es|spa|esp)(?:[-_ ]?(?:es|españa|espana|castellano))\b/.test(t) ||
         /(?:españa|espana|castellano)/.test(t)
         ? "es-es"
-        : /^(?:es|spa|esp)\b/.test(t)
+        : /^(?:es|spa|esp)\b|español|espanol|spanish/.test(t)
           ? "es"
-          : /^(?:pt|por)\b/.test(t)
+          : /^(?:pt|por)\b|portugu/.test(t)
             ? "pt"
-            : /^(?:en|eng|ing)\b/.test(t)
+            : /^(?:en|eng|ing)\b|ingl[eé]s|english/.test(t)
               ? "en"
-              : /^(?:ja|jpn|jap)\b/.test(t)
+              : /^(?:ja|jpn|jap)\b|japon/.test(t)
                 ? "ja"
                 : t;
   }
@@ -13244,7 +13266,8 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
       var legacyModel = /^\d{2}(UB|UF|UG|LF)/i.test(
         String(panelInfo().modelName || "")
       );
-      return (ver > 0 && ver < 3) || legacyModel;
+      var uaOld = !/Chrome\//.test(navigator.userAgent || "") && /AppleWebKit\/53\d/.test(navigator.userAgent || "");
+      return (ver > 0 && ver < 3) || legacyModel || uaOld;
     } catch (e) {
       return !1;
     }
@@ -13388,6 +13411,8 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
     ((Ir += e),
       Er && clearTimeout(Er),
       (Er = setTimeout(Rr, 800)),
+      pi(),
+      oi(Vr() + Ir, Hr()),
       si(e > 0 ? "forward" : "backward"),
       setTimeout(function () {
         si("none");
@@ -14673,6 +14698,9 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
            o menos, el reproductor nativo la maneja bien: se usa Modo Normal y
            no se gasta CPU en el relay. */
         if (
+          /* YarcoTV: en la TV webOS 2 el Modo Normal no abre los títulos (código 4):
+             nunca se baja a Normal por cuenta propia */
+          !1 &&
           "vod" === X.playerMode &&
           "smooth" === X.streamMode &&
           xIsLegacyTv() &&
