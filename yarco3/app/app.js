@@ -1,4 +1,4 @@
-/* YarcoTV 3.0.0 — interfaz basada en XUPER-HYDRA-PORT-WEBOS de cristianco7 (MIT, ver THIRD_PARTY.txt). */
+/* YarcoTV 3.0.1 — interfaz basada en XUPER-HYDRA-PORT-WEBOS de cristianco7 (MIT, ver THIRD_PARTY.txt). */
 
 if (typeof Symbol === 'undefined') {
   window.Symbol = Symbol = function (desc) { return '__sym_' + (desc || '') + '_' + Math.random(); };
@@ -86,6 +86,25 @@ window.XUPERTV_API = { enabled: !0, mode: "portal", serviceId: "com.yarcotv.app.
 window.XUPERTV_PORTAL = null;
 window.XUPERTV_CATALOG = null;
 window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
+/* YarcoTV: el navegador de webOS 1/2 no entiende `gap` en flexbox: se marca para imitarlo
+   con márgenes. En esas TVs también se activa el modo liviano (sin desenfoques ni transiciones). */
+(function () {
+  var h = document.documentElement;
+  try {
+    var d = document.createElement("div");
+    d.style.cssText = "display:-webkit-flex;display:flex;-webkit-flex-direction:column;flex-direction:column;row-gap:1px;position:absolute;visibility:hidden;left:-99px;top:-99px";
+    d.appendChild(document.createElement("div"));
+    d.appendChild(document.createElement("div"));
+    (document.body || h).appendChild(d);
+    var ok = d.scrollHeight === 1;
+    d.parentNode.removeChild(d);
+    if (!ok || window.RT_FORCE_NOGAP) h.className += " no-fgap";
+  } catch (e) {
+    h.className += " no-fgap";
+  }
+  var ua = String(navigator.userAgent || "");
+  if ((!/Chrome\//.test(ua) && /AppleWebKit\/53\d/.test(ua)) || window.RT_FORCE_LITE) h.className += " lite";
+})();
 
 !(function () {
   "use strict";
@@ -3419,26 +3438,30 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
               };
             })(n)),
             (r._onMove = (function (e) {
+              /* YarcoTV: si la TV muestra las pestañas en columna (navegadores viejos),
+                 se recorren con ARRIBA / ABAJO y DERECHA entra al catálogo; si están en
+                 fila (lo normal), IZQUIERDA / DERECHA y ABAJO entra. */
               return function (t) {
-                if ("left" === t) {
-                  if (e > 0 && Ue[e - 1]) {
-                    rt(Ue[e - 1]);
-                    return !0;
-                  }
-                  return !0;
+                var vert = !1;
+                try {
+                  vert = Ue.length > 1 && Ue[1].getBoundingClientRect().top - Ue[0].getBoundingClientRect().top > 10;
+                } catch (q) {}
+                if (!vert) t = { left: "up", right: "down", down: "right", up: "left" }[t] || t;
+                if (!vert && "down" === t && !(e < Ue.length - 1)) {
+                  var nt = te ? te.querySelector(".notify-item") : null;
+                  return (nt && rt(nt), !0);
                 }
-                if ("right" === t) {
-                  if (e < Ue.length - 1 && Ue[e + 1]) {
-                    rt(Ue[e + 1]);
-                    return !0;
-                  }
+                if ("up" === t) {
+                  if (e > 0 && Ue[e - 1]) return (rt(Ue[e - 1]), !0);
                   var notify = te ? te.querySelector(".notify-item") : null;
-                  if (notify) {
-                    return (rt(notify), !0);
-                  }
-                  return !0;
+                  return (notify && rt(notify), !0);
                 }
                 if ("down" === t) {
+                  if (e < Ue.length - 1 && Ue[e + 1]) rt(Ue[e + 1]);
+                  return !0;
+                }
+                if ("left" === t) return !0;
+                if ("right" === t) {
                   if ("history" === z[e].action)
                     return ((We = "history"), Ha(), Ua(1, !0), !0);
                   if (X.tab !== e) {
@@ -3455,7 +3478,6 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
                   }
                   return !0;
                 }
-                if ("up" === t) return !0;
                 return !1;
               };
             })(n)),
@@ -11878,8 +11900,10 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
            (audio sin imagen en paneles que solo demuxan TS) y aplicaba topes
            de calidad legacy. Se deduce del motor Chromium, que sí viene
            siempre, tomando el límite inferior de cada rama. */
-        var cm = /Chrome\/(\d+)/i.exec(ua);
+        if (!/Chrome\//i.test(ua) && /AppleWebKit\/53\d/i.test(ua)) e = "2.0";
+      var cm = /Chrome\/(\d+)/i.exec(ua);
         var cmMajor = cm ? parseInt(cm[1], 10) : 0;
+        if (e) cmMajor = 0;
         if (cmMajor >= 87) e = "7.0";
         else if (cmMajor >= 79) e = "6.0";
         else if (cmMajor >= 68) e = "4.0";
