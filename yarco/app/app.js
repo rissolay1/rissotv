@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.1.8';
+  var VERSION = '1.1.9';
   var KEY = { BACK: 461, ESC: 27, BS: 8, DEL: 46, ENTER: 13, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19, STOP: 413, RW: 412, FF: 417,
     CHUP: 427, CHDN: 428 };
@@ -2348,7 +2348,9 @@
   function isPx() { return !!PX.port && (vSrc().indexOf('127.0.0.1:' + PX.port + '/v?') >= 0 || vSrc().indexOf('127.0.0.1:' + PX.port + '/fl?') >= 0); }
   /* via aprendida por cuenta (y aparte para series): si con el proxy no carga al adelantar pero directo si, se recuerda */
   function pxBadKey() { return 'rt_pxbad_' + (acct ? acct.host : '') + (P && serIt(P.it) ? '_s' : ''); }
-  function pxSkip() { return !!(P && !isLive(P.it) && (P.noPx || (!P.pxYes && LS.get(pxBadKey(), false)))); }
+  /* siempre se empieza por el proxy; directo solo como respaldo dentro del mismo video (ya no se recuerda para siempre) */
+  function pxSkip() { return !!(P && !isLive(P.it) && P.noPx); }
+  (function () { try { var k, i, del = []; for (i = 0; i < localStorage.length; i++) { k = localStorage.key(i); if (k && k.indexOf('rt_pxbad_') === 0) { del.push(k); } } for (i = 0; i < del.length; i++) { localStorage.removeItem(del[i]); } } catch (e) {} }());
   /* el video no cargo por una via: se prueba la otra (proxy <-> directo) una vez por titulo antes de rendirse */
   function pxAltTry(t, why) {
     if (!P || P.preview || P.fl || P.altTried || isLive(P.it) || !PX.port) { return false; }
@@ -2359,7 +2361,7 @@
       rtLog('por proxy no cargo (' + (why || '') + '): se prueba directo');
       openAt(t, 'directo', 0); return true;
     }
-    if (pxOn() && pxSkip()) {
+    if (pxOn() && !isPx()) {
       P.altTried = true; P.noPx = false; P.pxYes = true;
       rtLog('directo no cargo (' + (why || '') + '): se prueba por proxy');
       openAt(t, 'proxy', 0); return true;
@@ -3097,7 +3099,7 @@
     if (ok && P.fl && !P.flInfo && !P.preview) { flInfoGet(0); }
     if (ok) { P.feN = 0; var meT = P; setTimeout(function () { if (P === meT && !P.seekBusy && !P.opening) { tracksApply(true); } }, 700); }
     /* se recuerda la via que funciono despues de probar la otra */
-    if (ok && P.altTried && !P.fl && !P.preview) { LS.set(pxBadKey(), !isPx()); rtLog('via recordada: ' + (isPx() ? 'proxy' : 'directo')); }
+    if (ok && P.altTried && !P.fl && !P.preview) { rtLog('cargo por ' + (isPx() ? 'proxy' : 'directo') + ' (solo este video)'); }
     subsEnforceSoon();
     if (P.preview) { return; }
     paintBar(); uiAutoHide();
