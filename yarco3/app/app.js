@@ -1,4 +1,4 @@
-/* YarcoTV 3.0.4 — interfaz basada en XUPER-HYDRA-PORT-WEBOS de cristianco7 (MIT, ver THIRD_PARTY.txt). */
+/* YarcoTV 3.0.5 — interfaz basada en XUPER-HYDRA-PORT-WEBOS de cristianco7 (MIT, ver THIRD_PARTY.txt). */
 
 if (typeof Symbol === 'undefined') {
   window.Symbol = Symbol = function (desc) { return '__sym_' + (desc || '') + '_' + Math.random(); };
@@ -4768,6 +4768,13 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
           (c._activate = function () {
             !(function () {
               if (!Ft || !Ft.ipkUrl) return;
+              if ("ipk" === Ft.ipkUrl) {
+                var ic = t("du-status-container");
+                ic && (ic.style.display = "block");
+                var it2 = t("du-status-text");
+                it2 && (it2.textContent = "Instala YarcoTV_" + Ft.latestVersion + "_mi_lista.ipk con webOS Dev Manager y luego desenchufa la TV 1 minuto.");
+                return;
+              }
               zt = !0;
               if ("app" === Ft.ipkUrl) {
                 var sc = t("du-status-container");
@@ -5215,6 +5222,25 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
   }
   /* YarcoTV: comprueba version.json en GitHub y, si hay una versión nueva,
      descarga los archivos de la app; boot.js los usa al reiniciar. */
+  /* YarcoTV: la app y el motor de video (servicio de la TV) deben ser la misma versión.
+     "Actualizar ahora" solo cambia la pantalla; el motor solo se cambia con el .ipk. */
+  var xSvcVer = "";
+  function xCheckService(show) {
+    P("ping", {}, function (err, r) {
+      xSvcVer = (r && r.version) || "";
+      if (show && xSvcVer && xSvcVer !== APP_VERSION) {
+        var msg = "El motor de video de tu TV es v" + xSvcVer + " y la app v" + APP_VERSION +
+          ". Instala YarcoTV_" + APP_VERSION + "_mi_lista.ipk con webOS Dev Manager y desenchufa la TV 1 minuto.";
+        Yt(msg);
+        Yt._timer && clearTimeout(Yt._timer);
+        Yt._timer = setTimeout(function () {
+          var i = t("app-toast");
+          i && (i.style.display = "none");
+        }, 15e3);
+      }
+    }, 8e3);
+  }
+  setTimeout(function () { xCheckService(!0); }, 9e3);
   function oa(e, t) {
     var a = APP_VERSION, x = new XMLHttpRequest(), done = !1;
     function fin(err, info) {
@@ -5232,7 +5258,8 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
         try { j = JSON.parse(x.responseText); } catch (q) {}
         if (!j) return fin("sin respuesta de GitHub");
         var lv = String(j.latest || j.version || "0");
-        fin(null, { updateAvailable: ia(lv, a) > 0, currentVersion: a, latestVersion: lv, ipkUrl: "app", changelog: j.notas || "" });
+        var needIpk = !!j.servicio && (!xSvcVer || ia(String(j.servicio), xSvcVer) > 0);
+        fin(null, { updateAvailable: ia(lv, a) > 0, currentVersion: a, latestVersion: lv, ipkUrl: needIpk ? "ipk" : "app", changelog: (j.notas || "") + (needIpk ? ". Esta versión cambia el motor de video: instálala con el archivo .ipk (webOS Dev Manager) y desenchufa la TV 1 minuto." : "") });
       };
       x.onerror = function () { fin("sin conexión"); };
       x.send(null);
