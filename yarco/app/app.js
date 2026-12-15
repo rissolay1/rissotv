@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.1.7';
+  var VERSION = '1.1.8';
   var KEY = { BACK: 461, ESC: 27, BS: 8, DEL: 46, ENTER: 13, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19, STOP: 413, RW: 412, FF: 417,
     CHUP: 427, CHDN: 428 };
@@ -2901,7 +2901,8 @@
   }
   /* audio preferido por serie (o por pelicula) */
   function audKey(it) { return it ? flKeyOf(it) : ''; }
-  function audPref(it) { var o = LS.get('yt_aud', {}); return (it && o[audKey(it)]) || LS.get('rt_lang', { a: '', s: '' }).a || ''; }
+  /* solo el idioma que el usuario eligio para ESTA pelicula o ESTA serie; nunca el de otros titulos */
+  function audPref(it) { var o = LS.get('yt_aud', {}); return (it && o[audKey(it)]) || ''; }
   function audSave(it, name) {
     if (!it || !name) { return; }
     var o = LS.get('yt_aud', {}), n = 0, k; o[audKey(it)] = name;
