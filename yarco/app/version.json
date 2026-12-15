@@ -1,5 +1,5 @@
 {
   "version": "1.0.0",
-  "latest": "2.1.1",
-  "notas": "YarcoTV 2.1.1: caratula seleccionada con marco y zoom, Magic Remote sin desplazamientos solos (rueda y flechas en las filas), audio y subtitulos se eligen sin cerrar el panel."
+  "latest": "2.1.2",
+  "notas": "Caratula seleccionada con marco y zoom tambien en Peliculas, Series, Mi lista y Busqueda."
 }
