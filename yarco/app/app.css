@@ -281,6 +281,10 @@ svg { display: block; }
 .lvNow b { color: #fff; } .lvBar { display: inline-block; width: 160px; height: 6px; background: #4d4d4d; vertical-align: middle; margin: 0 14px; border-radius: 3px; overflow: hidden; }
 .lvBar div { height: 6px; background: #e50914; }
 .lvHint { position: absolute; right: 100px; top: 112px; font-size: 22px; color: #8c8c8c; }
+#plCue { position: absolute; left: 160px; bottom: 400px; width: 1600px; text-align: center; display: none; }
+.ui0 #plCue, .sdOn #plCue { bottom: 80px; }
+#plCue span { display: inline-block; padding: 6px 22px; font-size: 48px; line-height: 64px; font-weight: bold; color: #fff; background: rgba(0,0,0,.5); border-radius: 6px;
+  text-shadow: 0 0 6px #000, 2px 2px 3px #000; }
 #plNext { position: absolute; right: 100px; top: 640px; width: 560px; height: 150px; border-radius: 10px; background: rgba(20,20,20,.94); display: none; padding: 26px 30px; box-sizing: border-box; }
 #plNext .nt { font-size: 24px; color: #a3a3a3; }
 #plNext .nn { font-size: 32px; font-weight: bold; margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

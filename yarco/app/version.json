@@ -1,1 +1,5 @@
-{"version": "1.0.0", "latest": "2.0.0", "notas": "YarcoTV 2: app nueva desde cero. Diseño nuevo, más rápida y fluida. Películas y series se abren solas de la mejor forma (si una no carga, prueba otra sin quedarse cargando). Canales: si un formato falla cambia solo al otro. Audio y subtítulos: eliges tú, en cada video; nunca cambian solos"}
+{
+  "version": "1.0.0",
+  "latest": "2.1.0",
+  "notas": "YarcoTV 2.1: modo fluido con cambio de idioma y subtitulos, audio EAC3 compatible, nombres de pistas claros."
+}
