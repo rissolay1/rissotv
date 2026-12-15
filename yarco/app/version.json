@@ -1,1 +1,1 @@
-{"version":"1.0.0","latest":"1.1.10","notas":"Modo normal: arranque simple (abre el video y va al minuto cuando la TV ya lo cargo), sin silenciar. El modo fluido no cambia"}
+{"version":"1.0.0","latest":"1.1.11","notas":"Modo normal: vuelve a arrancar directo y rapido (el proxy solo de respaldo), vuelve el metodo de LG para retomar, y avisa si el audio del video no es compatible con webOS 2"}
