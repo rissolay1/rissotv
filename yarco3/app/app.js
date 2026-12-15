@@ -1,4 +1,4 @@
-/* YarcoTV 3.0.1 — interfaz basada en XUPER-HYDRA-PORT-WEBOS de cristianco7 (MIT, ver THIRD_PARTY.txt). */
+/* YarcoTV 3.0.2 — interfaz basada en XUPER-HYDRA-PORT-WEBOS de cristianco7 (MIT, ver THIRD_PARTY.txt). */
 
 if (typeof Symbol === 'undefined') {
   window.Symbol = Symbol = function (desc) { return '__sym_' + (desc || '') + '_' + Math.random(); };
@@ -104,6 +104,47 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
   }
   var ua = String(navigator.userAgent || "");
   if ((!/Chrome\//.test(ua) && /AppleWebKit\/53\d/.test(ua)) || window.RT_FORCE_LITE) h.className += " lite";
+})();
+/* YarcoTV: en webOS 2 el centrado con translate(-50%) falla y los avisos quedan
+   abajo a la derecha. Al abrirse un aviso se centra midiendo su tamaño real. */
+(function () {
+  var SEL = ".dialog-update-box,.dialog-telegram-box,.don-box,.dialog-addons-box,.dialog-url-kb-box";
+  function center(ov) {
+    var b = ov && ov.querySelector ? ov.querySelector(SEL) : null;
+    if (!b) return;
+    var W = ov.offsetWidth || 1920, H = ov.offsetHeight || 1080;
+    b.style.webkitTransform = "none";
+    b.style.transform = "none";
+    b.style.maxWidth = Math.round(W * 0.92) + "px";
+    b.style.maxHeight = Math.round(H * 0.86) + "px";
+    b.style.left = Math.max(0, Math.round((W - b.offsetWidth) / 2)) + "px";
+    b.style.top = Math.max(0, Math.round((H - b.offsetHeight) / 2)) + "px";
+  }
+  function later(ov) {
+    center(ov);
+    setTimeout(function () { center(ov); }, 0);
+    setTimeout(function () { center(ov); }, 250);
+    setTimeout(function () { center(ov); }, 900);
+  }
+  window.yarcoCenterDialog = later;
+  var MO = window.MutationObserver || window.WebKitMutationObserver;
+  function start() {
+    if (!MO || !document.body) return;
+    new MO(function (list) {
+      for (var i = 0; i < list.length; i++) {
+        var t = list[i].target;
+        if (list[i].type === "attributes") {
+          if (t && t.classList && t.classList.contains("is-active") && t.querySelector && t.querySelector(SEL)) later(t);
+        } else {
+          /* el texto del aviso cambió de tamaño: recentrar */
+          for (var p = t; p && p !== document.body; p = p.parentNode)
+            if (p.classList && p.classList.contains("is-active") && p.querySelector(SEL)) { center(p); break; }
+        }
+      }
+    }).observe(document.body, { attributes: !0, attributeFilter: ["class"], childList: !0, characterData: !0, subtree: !0 });
+  }
+  if (document.body) start();
+  else document.addEventListener("DOMContentLoaded", start);
 })();
 
 !(function () {
@@ -2140,6 +2181,11 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
     X.dialogManager = DialogManager;
   }
   function st(e) {
+    if (/(^| )lite( |$)/.test(document.documentElement.className)) {
+      var nowT = Date.now();
+      if (st._d === e && nowT - (st._t || 0) < 110) return;
+      ((st._t = nowT), (st._d = e));
+    }
     if (X.focus) {
       if (!at(X.focus)) {
         var screenElem = document.getElementById("screen-" + X.screen) || document;
@@ -2196,11 +2242,19 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
                 (v = Math.abs(m)),
                 (f = h.right > r.left + 2 && h.left < r.right - 2));
             }
-            var y = u + 2 * v + (f ? 0 : 320);
+            /* YarcoTV: izquierda/derecha solo hacia lo que está de verdad a ese lado
+               (no saltar a la fila de abajo); arriba/abajo prefieren lo que está en esa línea */
+            var cone = f || v <= Math.abs("left" === e || "right" === e ? m : g);
+            if (!cone && ("left" === e || "right" === e)) continue;
+            var y = u + 2 * v + (f ? 0 : 320) + (cone ? 0 : 2e3);
             y < d && ((d = y), (l = p));
           }
         }
-        l ? rt(l) : ("left" === e || "up" === e) && t && Ue[X.tab] && rt(Ue[X.tab]);
+        /* desde el catálogo, subir lleva a la pestaña activa (no a los iconos de la esquina) */
+        if (l && "up" === e && isHomePage && !n(l, ".home-page") && Ue[X.tab]) rt(Ue[X.tab]);
+        else if (l) rt(l);
+        else if (Ue[X.tab] && ("up" === e || ("left" === e && Ue[1] && Ue[0] && Ue[1].getBoundingClientRect().top > Ue[0].getBoundingClientRect().top + 5)))
+          rt(Ue[X.tab]);
       }
     } else {
       var b = it();
@@ -10309,6 +10363,12 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
       var a = new XMLHttpRequest();
       (a.open("GET", e.url, !0),
         (a.onload = function () {
+          if (t === Yi && /\/esub\?/.test(e.url || "")) {
+            var again = e;
+            setTimeout(function () {
+              t === Yi && "player" === X.screen && Ji && Qi === again && mn(again);
+            }, pn && pn.length ? 12e3 : 5e3);
+          }
           t === Yi &&
             a.status >= 200 &&
             a.status < 300 &&
@@ -10606,7 +10666,7 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
   }
   function En(e) {
     for (var t = [], a = (e && e.subtitles) || [], i = 0; i < a.length; i++)
-      t.push({ lang: a[i].lang, url: a[i].url, format: a[i].format });
+      t.push({ lang: a[i].lang, name: a[i].name, url: a[i].url, format: a[i].format });
     return (
       t.sort(function (e, t) {
         return (
@@ -11721,10 +11781,17 @@ window.__XUPER_BUILD = { channel: "yarcotv", built: "" };
         for (var r = 0; r < t.length; r++)
           (function (t) {
             var a = e("button", "dps-btn focusable");
-            ((a.textContent = nr(t.lang || "Sub")),
+            ((a.textContent = t.name || nr(t.lang || "Sub")),
               Qi && Qi.url === t.url && a.classList.add("is-selected"),
               (a._activate = function () {
                 ((Qi = t), (Ji = !0), (Ki = !0), mn(t), ir(), Dn());
+                /* YarcoTV: los subtítulos internos del video salen por Modo Fluido */
+                if (/\/esub\?/.test(t.url || "") && "normal" === X.streamMode && "player" === X.screen && xe) {
+                  jr("Activando Modo Fluido para los subtítulos…");
+                  xSmoothReason = "auto_audio";
+                  X.streamMode = "smooth";
+                  sr();
+                }
               }),
               Vi.appendChild(a));
           })(t[r]);
