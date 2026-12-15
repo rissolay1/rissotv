@@ -3,7 +3,7 @@
    El servicio de la TV (proxy y modo fluido con FFmpeg) se usa tal cual, sin cambios. */
 (function () {
   'use strict';
-  var VERSION = '2.1.0';
+  var VERSION = '2.1.1';
   var UPD_BASE = 'https://raw.githubusercontent.com/rissolay1/rissotv/main/yarco/app/';
   var OLD_VER = '1.1.12', OLD_BASE = 'https://raw.githubusercontent.com/rissolay1/rissotv/7adda30/yarco/app/';
   var K = { L: 37, U: 38, R: 39, D: 40, OK: 13, BACK: 461, ESC: 27, BS: 8, PLAY: 415, PAUSE: 19, PP: 10252, STOP: 413, FF: 417, RW: 412,
@@ -14,6 +14,9 @@
   function mk(tag, cls, html) { var d = document.createElement(tag || 'div'); if (cls) { d.className = cls; } if (html != null) { d.innerHTML = html; } return d; }
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function now() { return new Date().getTime(); }
+  /* puntero del Magic Remote: on = la flecha esta en pantalla; hov = se esta atendiendo un paso del puntero
+     (mientras hov, las listas marcan la seleccion pero no se desplazan) */
+  var PTR = { on: false, hov: false };
   function trim(s) { return String(s == null ? '' : s).replace(/^\s+|\s+$/g, ''); }
   function enc(s) { return encodeURIComponent(String(s)); }
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
@@ -628,10 +631,12 @@
     this.inn = inner; this.cols = cols; this.cw = cw; this.ch = ch; this.cellFn = cellFn; this.vis = visRows || 3;
     this.items = []; this.f = 0; this.els = {}; this.active = false;
   }
-  Grid.prototype.set = function (items, f) { this.items = items || []; this.f = clamp(f || 0, 0, Math.max(0, this.items.length - 1)); this.inn.innerHTML = ''; this.els = {}; this.paint(); };
+  Grid.prototype.set = function (items, f) { this.sr = null; this.items = items || []; this.f = clamp(f || 0, 0, Math.max(0, this.items.length - 1)); this.inn.innerHTML = ''; this.els = {}; this.paint(); };
   Grid.prototype.paint = function () {
     var n = this.items.length, cols = this.cols, fr = Math.floor(this.f / cols), rows = Math.ceil(n / cols);
     var sr = Math.max(0, Math.min(fr, rows - (this.vis - 1)));
+    if (PTR.hov && this.sr != null && fr >= this.sr && fr < this.sr + this.vis) { sr = this.sr; }
+    this.sr = sr;
     var a = Math.max(0, (sr - 1) * cols), b = Math.min(n - 1, (sr + this.vis + 1) * cols - 1), k, self = this;
     for (k in this.els) { if (this.els.hasOwnProperty(k) && (k < a || k > b)) { this.inn.removeChild(this.els[k]); delete this.els[k]; } }
     for (k = a; k <= b; k++) {
@@ -955,6 +960,9 @@
       var e = mk('div', 'row'); e.style.top = (idx * ROWH) + 'px';
       e.innerHTML = '<div class="rowT">' + esc(R.t) + (R.sub ? '<span>' + esc(R.sub) + '</span>' : '') + '</div><div class="rowS"><div class="strip tf"></div></div>';
       R.el = e; R.strip = e.querySelector('.strip'); R.cards = {};
+      var pl = mk('div', 'pdl l'), pr = mk('div', 'pdl r');
+      pl._a = function () { pageRow(R, -1); }; pr._a = function () { pageRow(R, 1); };
+      e.appendChild(pl); e.appendChild(pr);
       if (R.f == null) { R.f = HOME.c[R.key] || 0; }
       if (!R.items) {
         R.strip.innerHTML = '<div class="rowE">Cargando…</div>';
@@ -967,7 +975,9 @@
       var n = R.items.length, k;
       if (!n) { R.strip.innerHTML = '<div class="rowE">' + (R.loading ? 'Cargando…' : 'No hay títulos en esta categoría') + '</div>'; return; }
       R.f = clamp(R.f, 0, n - 1);
-      var sc2 = Math.min(R.f, Math.max(0, n - 7)), a = Math.max(0, sc2 - 2), b = Math.min(n - 1, sc2 + 9);
+      var sc2 = Math.min(R.f, Math.max(0, n - 7));
+      if (PTR.hov && R.sc != null && R.f >= R.sc && R.f < R.sc + 7) { sc2 = R.sc; }
+      R.sc = sc2; var a = Math.max(0, sc2 - 2), b = Math.min(n - 1, sc2 + 9);
       for (k in R.cards) { if (R.cards.hasOwnProperty(k) && (k < a || k > b)) { R.strip.removeChild(R.cards[k]); delete R.cards[k]; } }
       for (k = a; k <= b; k++) {
         var c = R.cards[k];
@@ -984,13 +994,23 @@
       HOME.c[R.key] = R.f;
     }
     function render() {
-      var a = Math.max(0, HOME.r - 1), b = Math.min(rows.length - 1, HOME.r + 2), i;
+      if (!PTR.hov || HOME.top == null || HOME.r < HOME.top || HOME.r > HOME.top + 1) { HOME.top = HOME.r; }
+      var a = Math.max(0, HOME.top - 1), b = Math.min(rows.length - 1, HOME.top + 2), i;
       for (i = 0; i < rows.length; i++) {
         var R = rows[i];
         if (i < a || i > b) { if (R.el) { rowsIn.removeChild(R.el); R.el = null; R.strip = null; R.cards = {}; } continue; }
         if (!R.el) { rowsIn.appendChild(rowEl(R, i)); } else { paintRow(R, i === HOME.r); }
       }
-      setTf(rowsIn, 'translate3d(0,' + (-HOME.r * ROWH) + 'px,0)');
+      setTf(rowsIn, 'translate3d(0,' + (-HOME.top * ROWH) + 'px,0)');
+    }
+    /* flechas de la fila (puntero): pasa una pagina de caratulas sin mover el resto */
+    function pageRow(R, d) {
+      if (!R.items || !R.items.length) { return; }
+      var n = R.items.length, sc = R.sc || 0, nsc = clamp(sc + d * 6, 0, Math.max(0, n - 7)), ri = rows.indexOf(R), o = PTR.hov;
+      if (nsc === sc) { return; }
+      R.sc = nsc; R.f = d > 0 ? nsc : Math.min(n - 1, nsc + 6);
+      PTR.hov = true;
+      try { if (ri !== HOME.r) { HOME.r = ri; render(); } paintRow(R, true); focusHero(); } finally { PTR.hov = o; }
     }
     function curIt() { var R = rows[HOME.r]; return R && R.items && R.items.length ? R.items[clamp(R.f || 0, 0, R.items.length - 1)] : null; }
     function focusHero() {
@@ -1092,6 +1112,8 @@
     function paintCats() {
       for (var i = 0; i < cels.length; i++) { togC(cels[i], 'sel', i === st.sel); togC(cels[i], 'f', !blurred && st.zone === 'cats' && i === st.ci); }
       var top = clamp(st.ci - 5, 0, Math.max(0, cats.length - 12));
+      if (PTR.hov && st.catTop != null && st.ci >= st.catTop && st.ci < st.catTop + 12) { top = st.catTop; }
+      st.catTop = top;
       setTf(catsIn, 'translate3d(0,' + (-top * CATH) + 'px,0)');
     }
     function loadSoon() { clearTimeout(ldT); ldT = setTimeout(function () { if (st.ci !== st.sel) { loadCat(st.ci, false); } }, 450); }
@@ -1148,7 +1170,7 @@
   }
   /* lista de canales (filas) */
   function ChList(inner) { this.inn = inner; this.cols = 1; this.items = []; this.f = 0; this.els = {}; this.active = false; }
-  ChList.prototype.set = function (items, f) { this.items = items || []; this.f = clamp(f || 0, 0, Math.max(0, this.items.length - 1)); this.inn.innerHTML = ''; this.els = {}; this.paint(); };
+  ChList.prototype.set = function (items, f) { this.sr = null; this.items = items || []; this.f = clamp(f || 0, 0, Math.max(0, this.items.length - 1)); this.inn.innerHTML = ''; this.els = {}; this.paint(); };
   ChList.prototype.row = function (it, i) {
     var e = mk('div', 'ch' + (isFav(it) ? ' fav' : ''));
     var ic = img(it.icon, 'card');
@@ -1157,7 +1179,9 @@
     return e;
   };
   ChList.prototype.paint = function () {
-    var n = this.items.length, RH = 112, vis = 8, sr = clamp(this.f - 3, 0, Math.max(0, n - vis)), a = Math.max(0, sr - 2), b = Math.min(n - 1, sr + vis + 2), k, self = this;
+    var n = this.items.length, RH = 112, vis = 8, sr = clamp(this.f - 3, 0, Math.max(0, n - vis)), k, self = this;
+    if (PTR.hov && this.sr != null && this.f >= this.sr && this.f < this.sr + vis) { sr = this.sr; }
+    this.sr = sr; var a = Math.max(0, sr - 2), b = Math.min(n - 1, sr + vis + 2);
     for (k in this.els) { if (this.els.hasOwnProperty(k) && (k < a || k > b)) { this.inn.removeChild(this.els[k]); delete this.els[k]; } }
     for (k = a; k <= b; k++) {
       var e = this.els[k];
@@ -1417,7 +1441,9 @@
   function epsPaint() {
     var s = $('sDet'), st = s.querySelector('.eps .strip'); if (!st) { return; }
     var l = epsList(), n = l.length, k; DET.ei = clamp(DET.ei, 0, Math.max(0, n - 1));
-    var sc = Math.min(DET.ei, Math.max(0, n - 4)), a = Math.max(0, sc - 2), b = Math.min(n - 1, sc + 6);
+    var sc = Math.min(DET.ei, Math.max(0, n - 4));
+    if (PTR.hov && DET.epSc != null && DET.ei >= DET.epSc && DET.ei < DET.epSc + 4) { sc = DET.epSc; }
+    DET.epSc = sc; var a = Math.max(0, sc - 2), b = Math.min(n - 1, sc + 6);
     for (k in DET.epEls) { if (DET.epEls.hasOwnProperty(k) && (k < a || k > b)) { st.removeChild(DET.epEls[k]); delete DET.epEls[k]; } }
     for (k = a; k <= b; k++) {
       var e = DET.epEls[k];
@@ -1446,7 +1472,7 @@
     if (DET.seas) {
       for (i = 0; i < DET.seas.length; i++) { togC(DET.seas[i], 'sel', i === DET.si); togC(DET.seas[i], 'f', DET.zone === 'sea' && i === DET.si); }
       var si = s.querySelector('.seasIn'), el = DET.seas[DET.si];
-      if (si && el) { var x = el.offsetLeft; setTf(si, 'translate3d(' + (-Math.max(0, x - 600)) + 'px,0,0)'); }
+      if (si && el && !PTR.hov) { var x = el.offsetLeft; setTf(si, 'translate3d(' + (-Math.max(0, x - 600)) + 'px,0,0)'); }
     }
     epsPaint();
     var pl = s.querySelector('.dplot');
@@ -1577,6 +1603,7 @@
     vEl();
   }
   function stopCur() {
+    clearTimeout(TRK.t); TRK.at = -1; TRK.why = '';
     if (!P) { return; }
     savePos();
     clearTimeout(P.wdT); clearTimeout(P.uiT); clearTimeout(P.scrubT); clearTimeout(P.zapT); clearTimeout(P.nextT);
@@ -1682,6 +1709,7 @@
   /* ---------- abrir en un minuto ---------- */
   function openAt(t, why) {
     if (!P) { return; }
+    clearTimeout(TRK.t); TRK.at = -1; TRK.why = '';
     P.seq++; var seq = P.seq, it = P.it, url;
     clearTimeout(P.wdT);
     cueReset();
@@ -2039,8 +2067,24 @@
 
   /* ---------- panel lateral: audio y subtitulos, episodios, canales ---------- */
   var SIDE = null;
+  /* cambios de audio/subtitulos que necesitan reabrir el video: se juntan y se aplican una sola vez
+     (al cerrar el panel o poco despues de la ultima eleccion), asi se elige audio y subtitulos sin salir del panel */
+  var TRK = { t: 0, at: -1, t0: 0, why: '' };
+  function trkMark() { if (TRK.at < 0 && P) { TRK.at = ct(); TRK.t0 = now(); } }
+  function trkLater(why) { trkMark(); TRK.why = why; clearTimeout(TRK.t); TRK.t = setTimeout(trkApply, 1800); }
+  function trkApply() {
+    clearTimeout(TRK.t);
+    if (TRK.at < 0 || !P) { TRK.at = -1; return; }
+    var at = TRK.at + (V && !V.paused ? (now() - TRK.t0) / 1000 : 0), why = TRK.why;
+    TRK.at = -1; TRK.why = ''; openAt(at, why); buildBtns();
+  }
+  function sideMark(col, i) {
+    if (!SIDE || !SIDE.colEls[col]) { return; }
+    var its = SIDE.colEls[col].querySelectorAll('.sdi'), it = SIDE.cols[col].items, j;
+    for (j = 0; j < its.length; j++) { togC(its[j], 'sel', j === i); if (it[j]) { it[j].sel = j === i; } }
+  }
   function sideIsOpen() { return !!SIDE; }
-  function sideClose() { SIDE = null; remC($('sPl'), 'sdOn'); var s = $('plSide'); if (s) { s.style.display = 'none'; s.innerHTML = ''; } if (P) { uiShow(); } }
+  function sideClose() { if (TRK.at >= 0) { trkApply(); } SIDE = null; remC($('sPl'), 'sdOn'); var s = $('plSide'); if (s) { s.style.display = 'none'; s.innerHTML = ''; } if (P) { uiShow(); } }
   function sideCols(cols, opt) {
     for (var dc = 0; dc < cols.length; dc++) { var seen = {}, it2 = cols[dc].items; for (var di = 0; di < it2.length; di++) { var lb = it2[di].l; if (seen[lb]) { seen[lb]++; it2[di].l = lb + ' (' + seen[lb] + ')'; } else { seen[lb] = 1; } } }
     var s = $('plSide'), h = '', i, j;
@@ -2168,14 +2212,13 @@
   function pickAudio(i) {
     var cur = P.mode === 'fluido' ? (P.a >= 0 ? P.a : 0) : (P.a >= 0 ? P.a : (WT.aCur >= 0 ? WT.aCur : 0));
     var nm = SIDE ? SIDE.cols[0].items[i].l : '';
-    sideClose();
     if (i === cur) { return; }
     if (P.mode === 'fluido') {
       if (!(P.flInfo && P.flInfo.audios && P.flInfo.audios.length > 1)) { return; }
-      P.a = i; toast('Audio: ' + nm); openAt(ct(), 'audio'); return;
+      P.a = i; sideMark(0, i); toast('Audio: ' + nm); trkLater('audio'); return;
     }
     if (!WT.audio.length) { return; }
-    P.a = i; WT.aCur = i;
+    P.a = i; WT.aCur = i; sideMark(0, i);
     if (WT.mid) { luna('luna://com.webos.media/selectTrack', { type: 'audio', index: i, mediaId: WT.mid }); }
     var at = V.audioTracks; if (at && at.length > i) { for (var j = 0; j < at.length; j++) { try { at[j].enabled = (j === i); } catch (e) {} } }
     toast('Audio: ' + nm);
@@ -2184,28 +2227,27 @@
   }
   function pickSub(i) {
     var nm = SIDE ? SIDE.cols[1].items[i].l : '';
-    sideClose();
     if (P.mode === 'fluido' && flSubOk()) {
       var nsb = i - 1;
       if (nsb === P.fsb) { return; }
-      P.fsb = nsb; P.subFail = false;
+      P.fsb = nsb; P.subFail = false; sideMark(1, i);
       if (nsb < 0) { cueReset(); toast('Subtítulos desactivados'); return; }
-      toast('Subtítulos: ' + nm); openAt(ct(), 'subtitulos'); return;
+      toast('Subtítulos: ' + nm); trkLater('subtitulos'); return;
     }
     if (mkvSubsOk() && P.subsInfo && P.subsInfo.subs) {
-      var sk = i - 1, cur = P.sk == null ? -1 : P.sk, at = ct();
+      var sk = i - 1, cur = P.sk == null ? -1 : P.sk;
       if (sk === cur) { return; }
-      P.sk = sk;
+      trkMark(); P.sk = sk; sideMark(1, i);
       if (P.mode === 'fluido') {
-        if (sk < 0) { return; }
+        if (sk < 0) { if (!TRK.why) { TRK.at = -1; } return; }
         P.mode = 'normal'; P.route = 'proxy'; P.tried = { proxy: 1 };
       } else if (P.route !== 'proxy') { P.route = 'proxy'; P.tried.proxy = 1; }
       toast(sk < 0 ? 'Subtítulos desactivados' : 'Subtítulos: ' + nm);
-      openAt(at, 'subtitulos'); buildBtns();
+      trkLater('subtitulos');
       return;
     }
     if (P.mode === 'normal' && WT.mid) {
-      P.lsub = i - 1;
+      P.lsub = i - 1; sideMark(1, i);
       if (i === 0) { luna('luna://com.webos.media/setSubtitleEnable', { enable: false, mediaId: WT.mid }); toast('Subtítulos desactivados'); }
       else { luna('luna://com.webos.media/setSubtitleEnable', { enable: true, mediaId: WT.mid }); luna('luna://com.webos.media/selectTrack', { type: 'text', index: i - 1, mediaId: WT.mid }); toast('Subtítulos: ' + nm); }
     }
@@ -2381,7 +2423,9 @@
 
   /* ================= arranque ================= */
   function findUp(el, prop) { while (el && el !== document) { if (el[prop]) { return el; } el = el.parentNode; } return null; }
+  function ptrSet(on) { PTR.on = on; var a = $('app'); if (a) { togC(a, 'ptr', on); } }
   function onKey(e) {
+    if (PTR.on && e.keyCode >= 37 && e.keyCode <= 40) { ptrSet(false); }
     var k = e.keyCode, ae = document.activeElement, inInp = ae && ae.tagName === 'INPUT';
     if (inInp) {
       if (k === K.OK) { e.preventDefault(); var f = ae._enter; try { ae.blur(); } catch (er) {} if (f) { f(); } return; }
@@ -2398,7 +2442,30 @@
     fit();
     window.addEventListener('resize', fit, false);
     document.addEventListener('keydown', onKey, false);
-    document.addEventListener('mouseover', function (e) { var el = findUp(e.target, '_h'); if (el) { try { el._h(); } catch (er) {} } }, false);
+    /* Magic Remote: la flecha solo marca lo que esta debajo; no mueve las listas (antes las filas "corrian" solas) */
+    document.addEventListener('mouseover', function (e) {
+      if (!PTR.on) { return; }
+      var el = findUp(e.target, '_h'); if (!el) { return; }
+      PTR.hov = true; try { el._h(); } catch (er) {} PTR.hov = false;
+    }, false);
+    var mx = -1, my = -1;
+    document.addEventListener('mousemove', function (e) {
+      if (Math.abs(e.clientX - mx) + Math.abs(e.clientY - my) < 3) { return; }
+      var first = mx < 0; mx = e.clientX; my = e.clientY;
+      if (!first && !PTR.on) { ptrSet(true); var el = findUp(document.elementFromPoint(mx, my), '_h'); if (el) { PTR.hov = true; try { el._h(); } catch (er) {} PTR.hov = false; } }
+    }, false);
+    document.addEventListener('cursorStateChange', function (e) { var d = e && e.detail; if (d && d.visibility != null) { ptrSet(!!d.visibility); } }, false);
+    var wT = 0;
+    function onWheel(e) {
+      var d = e.deltaY || -(e.wheelDelta || 0); if (!d) { return; }
+      if (e.preventDefault) { e.preventDefault(); }
+      var t = now(); if (t - wT < 230) { return; } wT = t;
+      var k = d > 0 ? K.D : K.U;
+      if (SCR === DETS && DET && DET.zone === 'eps') { k = d > 0 ? K.R : K.L; }
+      var L = topLayer(); if (L && L.key) { try { L.key(k, e); } catch (er) { log('rueda: ' + er); } }
+    }
+    document.addEventListener('mousewheel', onWheel, false);
+    document.addEventListener('wheel', onWheel, false);
     document.addEventListener('click', function (e) { var el = findUp(e.target, '_a'); if (el) { e.preventDefault(); try { el._a(); } catch (er) { log('clic: ' + er); } } }, false);
     function vis() {
       if (document.hidden || document.webkitHidden) {
