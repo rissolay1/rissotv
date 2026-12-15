@@ -1,7 +1,7 @@
 /* YarcoTV 2.0 - app de TV para LG webOS (ES5, sin librerias). */
 (function () {
   'use strict';
-  var VERSION = window.RT_VERSION || '2.0.0';
+  var VERSION = window.RT_VERSION || '2.0.1';
   var UPD_BASE = 'https://raw.githubusercontent.com/rissolay1/rissotv/main/yarco/app/';
   var SVC = 'luna://com.yarcotv.app.service/';
 
@@ -481,7 +481,7 @@
     if (cur && cur !== el) { cur.classList.remove('fo'); if (cur._blur) { cur._blur(); } }
     var ln = laneOf(el);
     cur = el; el.classList.add('fo');
-    if (ln) { ln._last = el; }
+    if (ln) { ln._last = el; if (ln._onFocus) { ln._onFocus(el); } }
     if (how !== 'mouse') { scrollInto(el, ln); }
     else { scrollInto(el, ln, true); }
     if (el._focus) { el._focus(); }
@@ -553,7 +553,8 @@
   }
   /* desplazamiento: filas con translateX, paginas y listas con translateY */
   function offIn(el, anc) { var x = 0, y = 0; while (el && el !== anc) { x += el.offsetLeft; y += el.offsetTop; el = el.offsetParent; } return { x: x, y: y }; }
-  function setTr(el, x, y) { var t = 'translate3d(' + (-x) + 'px,' + (-y) + 'px,0)'; el.style.webkitTransform = t; el.style.transform = t; }
+  /* desplazamiento con scrollLeft/scrollTop del contenedor: en las TV viejas es mucho mas liviano que mover capas */
+  function setTr(el, x, y) { var vp = el.parentNode; if (vp) { vp.scrollLeft = x; vp.scrollTop = y; } }
   function scrollInto(el, ln, soft) {
     var p = el.parentNode;
     while (p && p !== document.body) {
@@ -579,7 +580,7 @@
 
   /* ---- imagenes diferidas: solo se cargan las que estan en pantalla; las lejanas se sueltan ---- */
   var imgT = null;
-  function imgSoon() { clearTimeout(imgT); imgT = setTimeout(imgPump, 90); }
+  function imgSoon() { clearTimeout(imgT); imgT = setTimeout(imgPump, 260); }
   function imgPump() {
     var root = layerRoot(); if (PL.open && !popStack.length) { return; }
     var W = window.innerWidth, H = window.innerHeight, m = 300 * scale, a = root.querySelectorAll('[data-bg]'), i, r;
@@ -1053,6 +1054,9 @@
       var pick = nw.slice(0, 2).concat(rest.slice(0, 4 - Math.min(2, nw.length)));
       return pick;
     }
+    var want = 3, busy = false, nextK = 0;
+    function need(k) { if (k + 3 > want) { want = k + 3; } if (!busy) { loadRow(nextK); } }
+    hero.querySelector('.hb')._onFocus = function () { need(0); };
     getCats('movie', function (mcats) {
       getCats('series', function (scats) {
         var a = addSpecs('movie', mcats), b = addSpecs('series', scats), j;
@@ -1062,8 +1066,11 @@
       });
     });
     function loadRow(k) {
-      if (k >= specs.length || homeEl !== pg) { return; }
+      nextK = k;
+      if (k >= specs.length || homeEl !== pg || k >= want) { busy = false; return; }
+      busy = true;
       var c = specs[k], row = makeRow((c.kind === 'series' ? 'Series · ' : 'Películas · ') + c.name);
+      row._tr._onFocus = function () { need(k + 1); };
       row._tr.innerHTML = '<div class="rload">Cargando...</div>';
       rows.appendChild(row);
       getItems(c.kind, c.id, function (list) {
@@ -1748,9 +1755,19 @@
   function onEnded() {
     if (!P) { return; }
     if (P.live) { liveFail('terminó'); return; }
-    var t = ct();
+    var t = ct(), justSeeked = P.why === 'seek' && now() - P.startAt < 60000;
     if (P.dur > 0 && t < P.dur - 90 && autoOk()) { plog('el video se cortó en ' + Math.floor(t) + ', se retoma'); start(t, 'retry'); return; }
+    /* termino justo despues de un salto, o sin saber la duracion: no se da por visto, se pregunta */
+    if (P.dur <= 0 || justSeeked) { plog('terminó tras un salto (' + Math.floor(t) + ' s)'); endAsk(); return; }
     finishItem();
+  }
+  function endAsk() {
+    var nx = (P.ser && P.sinfo) ? nextEp(P.sinfo, P.it) : null, back = P.preSeek || 0, rows = [];
+    hideLoad(); ovHide(true);
+    rows.push({ label: 'Volver a ' + fmtT(back), act: function () { closePop(true); if (P) { P.auto = []; start(back, 'seek'); } } });
+    if (nx) { rows.push({ label: 'Ver el siguiente episodio', act: function () { closePop(true); if (P) { savePos(); var ser = P.ser, si = P.sinfo; playItem(nx, { pos: getPos(nx), ser: ser, sinfo: si }); } } }); }
+    rows.push({ label: 'Salir', act: function () { closePop(true); plClose(); } });
+    openPop('Llegaste al final', rows, { onClose: function () { if (P && !popStack.length && v && v.ended) { setTimeout(function () { if (P && !popStack.length && v && v.ended) { plClose(); } }, 0); } } });
   }
   function finishItem() {
     var it = P.it, ser = P.ser, nx = (ser && P.sinfo) ? nextEp(P.sinfo, it) : null;
@@ -1817,13 +1834,17 @@
   }
 
   /* ---------- saltar (adelantar / retroceder) ---------- */
+  /* Al mantener presionado, el control repite la tecla muy rapido: se toma un paso cada 150 ms
+     y el salto nunca llega al final del capitulo (si no, la TV lo da por terminado). */
+  function seekMax() { return P.dur > 0 ? Math.max(0, P.dur - 20) : P.sk.from + 900; }
   function seekBy(dir) {
-    if (!P || P.live || P.loading && !P.playedOk) { return; }
+    if (!P || P.live || !P.playedOk) { return; }
     var t = now();
-    if (!P.sk) { P.sk = { to: ct(), n: 0, last: 0 }; }
-    P.sk.n = (t - P.sk.last < 1300) ? P.sk.n + 1 : 0; P.sk.last = t;
-    var n = P.sk.n, step = n < 3 ? 10 : n < 6 ? 30 : n < 10 ? 60 : 180;
-    var max = P.dur > 0 ? P.dur - 3 : 1e9;
+    if (P.sk && t - P.sk.last < 150) { return; }
+    if (!P.sk) { P.sk = { to: ct(), from: ct(), n: 0, last: 0 }; }
+    P.sk.n = (t - P.sk.last < 700) ? P.sk.n + 1 : 0; P.sk.last = t;
+    var n = P.sk.n, step = n < 6 ? 10 : n < 14 ? 30 : 60;
+    var max = seekMax();
     P.sk.to = Math.max(0, Math.min(max, P.sk.to + dir * step));
     ovShow(true);
     paintBar();
@@ -1836,6 +1857,7 @@
     clearTimeout(P.skT);
     var T = P.sk.to; P.sk = null;
     if (Math.abs(T - ct()) < 2) { paintBar(); return; }
+    P.preSeek = ct();
     plog('salto a ' + Math.floor(T));
     if (P.mode === 'fl') { start(T, 'seek'); return; }
     P.loading = true; P.startAt = now(); P.reqT = T; P.why = 'seek';
@@ -2111,8 +2133,8 @@
     if (k === 'pause') { if (v && !v.paused) { togglePause(); } ovShow(); return; }
     if (k === 'playpause') { togglePause(); return; }
     if ((k === 'ff' || k === 'rw') && !P.playedOk) { return; }
-    if (k === 'ff') { seekBy(1); P.sk.to = Math.min(P.dur > 0 ? P.dur - 3 : 1e9, P.sk.to + 20); paintBar(); return; }
-    if (k === 'rw') { seekBy(-1); P.sk.to = Math.max(0, P.sk.to - 20); paintBar(); return; }
+    if (k === 'ff') { seekBy(1); if (P.sk) { P.sk.to = Math.min(seekMax(), P.sk.to + 20); } paintBar(); return; }
+    if (k === 'rw') { seekBy(-1); if (P.sk) { P.sk.to = Math.max(0, P.sk.to - 20); } paintBar(); return; }
     if (k === 'stop') { plClose(); return; }
     if (k === 'red' || k === 'green' || k === 'yellow' || k === 'blue') { openTracks(); return; }
     if (!ovOn) {
@@ -2133,9 +2155,14 @@
   /* =================== TECLAS, PUNTERO Y ARRANQUE =================== */
   var KEYS = { 13: 'ok', 37: 'l', 38: 'u', 39: 'r', 40: 'd', 461: 'back', 8: 'back', 27: 'back', 403: 'red', 404: 'green', 405: 'yellow', 406: 'blue',
     415: 'play', 19: 'pause', 413: 'stop', 417: 'ff', 412: 'rw', 33: 'chup', 34: 'chdn', 179: 'playpause', 10252: 'playpause' };
+  var lastK = 0, lastKT = 0;
   function onKey(e) {
     var k = KEYS[e.keyCode];
     if (!k) { return; }
+    /* tecla mantenida: en menus se toma como maximo un paso cada 110 ms para que la TV no se atore */
+    var t = now();
+    if ((k === 'l' || k === 'r' || k === 'u' || k === 'd') && k === lastK && t - lastKT < 110 && !(PL.open && !popStack.length)) { e.preventDefault(); return; }
+    lastK = k; lastKT = t;
     var ae = document.activeElement;
     if (ae && ae.tagName === 'INPUT') {
       if (k === 'l' || k === 'r') { return; }
